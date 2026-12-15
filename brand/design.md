@@ -25,10 +25,10 @@ Reference inspiration: `@TubeSenseiofficial` (clean minimal cards, restrained pa
 - **Font:** Same `Montserrat Black` font, `#111216` dark canvas, `#F4F4F2` + one `#38BDF8` glowing word/element.
 
 ## Captions (locked 2026-12-15)
-- **Style:** **On** for both Long-form & Shorts — **1 line**, bold (`Montserrat Black`, `caption_size: 62`), active spoken word highlighted in `#38BDF8` with soft glow. **Hide captions whenever big on-screen kinetic text or headline words are already showing the same line** (never duplicate the spoken text both above and below). Also hide captions on pure b-roll and the Subscribe outro card.
-- **Word count:** **Minimum 5–6 words per caption line** (avoid tiny 2–3 word flashes; pass `--max 44` for 16:9 in `tools/captions.py`).
+- **Style:** **On** for both Long-form & Shorts — **1 line**, heavy bold (`Montserrat Black 900`, `52–62px`), active spoken word highlighted in `#38BDF8` with soft glow and crisp deep shadow. **Hide captions whenever big on-screen kinetic text or headline words are already showing the same line** (`punch`, `strike`, `hero_overlay`, `image_quote`, `outro`).
+- **Word count:** **5–6 words MAX** (strict cap `<= 6` words per line; crisp punctuation splits).
 - **Transitions:** Crisp instant swap between caption chunks (0.00s crossfade overlap — never stack outgoing and incoming caption lines).
-- **Position:** **Slightly lower** than mid-screen, right above the YouTube player bar safe zone (`~70%` height / `y ≤ 756px` on 1920×1080; `caption_position: "bottom"` keeps clear of the bottom 30%).
+- **Position:** **Lower cinematic position** (`top: 862px` / `~80–88%` height on 1920×1080 — clearly below center, never overlapping subjects, while staying clear above the bottom YouTube desktop control bar).
 - **Exact words:** Always match the script verbatim, never paraphrased.
 
 ## Sound
@@ -67,6 +67,7 @@ Reference inspiration: `@TubeSenseiofficial` (clean minimal cards, restrained pa
 - Clips cut from another creator's video.
 
 ## Changed
+- 2026-12-15 (demo2 cinema match & lower bold captions): Locked captions lower (`top: 862px` on 1080p, `Montserrat Black` `52–62px`, strict **5–6 words MAX**). Brought full demo2 visual language into `tools/auto_video.py`: `hero_overlay`, `image_quote`, `flow3` (with icons/arrows/progress/live pill), `browser_tabs` (1 -> 20 tabs), `note_card` (cream paper editorial card over desk photo), `bars` overlaid on atmospheric photography, `Playfair Display Italic` cyan-glow contrast, and subtle phone ping shake.
 - 2026-12-15 (voiceover locked): Permanent voiceover locked to local free **Kokoro-82M `am_michael`** (`en-US` male, speed `1.0`).
 - 2026-12-15 (v2 critique rules): Never use `ytb-edit-kit`'s coding-tutorial widgets (`filecard` with `##`, `chat` desktop window, `>_`/eyeball icons, empty repeated `path` roadmap, basic `subscribe` cursor) on Psychology videos. Use bespoke cinematic dark editorial imagery, literal realistic app/phone/notification/email mockups, real journal citation cards, crisp hard-swap captions (0 overlap), and a premium glassmorphic Subscribe outro.
 - 2026-12-15: Initial design system created (channel name still TBD). `sfx` in `brand/design.json` kept empty (`[]`) until royalty-free audio files are placed in `sfx/`.

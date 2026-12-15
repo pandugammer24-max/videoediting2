@@ -291,31 +291,41 @@ def generate_scene_plan(title: str, script_text: str, words: list[dict], duratio
     script_sections = _chunk_script_words(script_text, max_words=300)
     total_words = max(1, len(script_text.split()))
 
-    system = """You are a top YouTube visual director for a dark minimal Psychology & Self-Improvement channel.
-Palette: obsidian charcoal #111216, soft off-white #F4F4F2, electric cyan-blue #38BDF8.
+    system = """You are an elite YouTube film director for a sleek, emotional, heart-touching dark Psychology & Self-Improvement channel (Obsidian #111216, Off-White #F4F4F2, Electric Cyan #38BDF8, pairing bold Montserrat Black with reflective Playfair Display Italic).
 Style rules (STRICT):
-- PACING: Fast and dynamic! Create a NEW visual every 2.8-3.6 seconds (never let one scene run past 4.5s).
+- PACING: Fast, cinematic, emotionally moving! New visual every 2.8-3.6s (max 4.5s).
 - NEVER use coding/terminal metaphors, markdown files, programmer icons, or cheesy smiling stock people.
-- Every visual must LITERALLY depict the spoken psychology/workplace concept.
+- Every visual must feel like a high-end documentary film AND literally depict the exact object, action, or emotion spoken in that exact anchor phrase (never generic office walls).
 - Vary scene types constantly; NEVER repeat the same type twice in a row.
 - Available scene types (exact JSON schema):
-  1. {"type":"image","anchor":"verbatim 3-5 words","visual_source":"stock|flux","image_prompt":"CONCRETE subject only (only needed when flux)","stock_query":"2-3 concrete visual words for Pixabay photo"}
-     - Set "visual_source":"stock" for literal real-world shots (office, meeting room, laptop, desk, skyline, hallway, coffee, notebook, rain window, silhouette).
-     - Set "visual_source":"flux" ONLY for symbolic/abstract psychology imagery (max 2-3 per section).
-     - NEVER describe computer screens with text or numbers, calendars, clocks with words or days, signs, readable papers, or floating circles/rings!
-  2. {"type":"punch","anchor":"verbatim 3-5 words","line1":"2-3 SHORT CAPS","line2":"1-3 SHORT CAPS","accent":"ONE WORD FROM line1/line2"}
-  3. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"1-2 NATURAL WORDS"}
-  4. {"type":"journal","anchor":"verbatim 3-5 words","journal":"Exact Real Journal Name","title":"Exact Real Paper Title","highlight":"2-3 word phrase from title","author":"Researcher Name","affiliation":"University","year":"YYYY"}
-  5. {"type":"cards3","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","items":[{"icon":"chat|video|doc|clock|bell_off|shield|pen|check|bolt|brain|heart|target","title":"2-3 words","sub":"3-5 words"},{"icon":"...","title":"...","sub":"..."},{"icon":"...","title":"...","sub":"..."}]}
-  6. {"type":"compare2","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","bad_label":"OLD WAY","bad_quote":"Short quote","bad_note":"Short consequence","good_label":"BETTER WAY","good_quote":"Short quote","good_note":"Short benefit"}
-  7. {"type":"phone","anchor":"verbatim 3-5 words","eyebrow":"SHORT 2-WORD CONTEXT","headline":"2-3 SHORT CAPS","accent":"ONE WORD FROM HEADLINE","date_label":"Day or Time Context","time":"4:41","app":"Slack · Work","sender":"Sender","message":"Exact short message from script","show_toggle":false,"toggle_label":"","dnd_text":""}
-     - Only set "show_toggle":true when the script is actually about muting/silencing notifications or setting after-hours Do Not Disturb.
-  8. {"type":"bars","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","left_label":"Focused Energy","left_pct":58,"right_label":"Drained / Distracted","right_pct":42}
-  9. {"type":"outro","anchor":"final CTA words","tagline":"Sharp weekly guides for focused professionals.","save_text":"Save for tonight"}
+  1. {"type":"image","anchor":"verbatim 3-5 words","visual_source":"stock|flux","image_prompt":"Intimate cinematic still-life or solitary moody photograph evoking the exact emotion (only when flux)","stock_query":"2-3 concrete visual words for Pixabay photo"}
+     - "stock" for literal shots (office, desk, meeting, skyline, hallway, rain window, coffee, notebook, silhouette).
+     - "flux" for emotional/symbolic hero shots (max 2-3 per section).
+     - NEVER describe computer screens with text/numbers, calendars, clocks with words/days, signs, readable papers, or floating circles/rings!
+  2. {"type":"hero_overlay","anchor":"verbatim 3-5 words","eyebrow":"1-2 WORDS","title":"1-2 CAPS","italic_accent":"1-2 Reflective Words","visual_source":"flux","image_prompt":"Moody dark minimalist studio image with subject cleanly on the LEFT side and dark negative space on the RIGHT side for typography, subtle cyan rim light, zero text","stock_query":"dark silhouette left night"}
+     - USE 1-2 per video/section for iconic concept reveals!
+  3. {"type":"image_quote","anchor":"verbatim 3-5 words","headline":"2-4 SHORT CAPS","accent":"1 KEY WORD","sub_italic":"Short poetic line (4-7 words)","sub_accent":"1-2 key words","visual_source":"flux","image_prompt":"Peaceful moody dark still-life photo (e.g. closed laptop by dusk window, calm night desk), soft bokeh, clean dark center space, zero text","stock_query":"calm dark desk night"}
+     - USE near emotional turning points and right before the outro!
+  4. {"type":"punch","anchor":"verbatim 3-5 words","line1":"2-3 SHORT CAPS","line2":"1-3 SHORT CAPS","accent":"ONE WORD FROM line1/line2","sub_italic":"optional short quiet reflection"}
+  5. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"1-2 NATURAL WORDS"}
+  6. {"type":"journal","anchor":"verbatim 3-5 words","journal":"Exact Real Journal Name","title":"Exact Real Paper Title","highlight":"2-3 word phrase from title","author":"Researcher Name","affiliation":"University","year":"YYYY"}
+  7. {"type":"flow3","anchor":"verbatim 3-5 words","items":[{"icon":"slack|video|doc|clock|shield|pen|bolt|brain|heart|target","app":"App or Moment","time":"e.g. Just now","msg":"Short realistic quote or title","foot":"Label","badge":"","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"Live now","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"","progress":42}]}
+     - Great for showing 3 sequential workplace triggers, distractions, or moments (connected by glowing cyan arrows!).
+  8. {"type":"browser_tabs","anchor":"verbatim 3-5 words","eyebrow":"e.g. BY 5:00 PM","calm_title":"ONE JOB.","calm_sub":"Clean mind. Deep focus.","overload_count":20,"overload_sub":"Still burning energy inside your head."}
+     - Use ONCE when the script talks about overwhelm, multitasking, overthinking, endless pings, or scattered mental tabs.
+  9. {"type":"cards3","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","items":[{"icon":"chat|video|doc|clock|bell_off|shield|pen|check|bolt|brain|heart|target","title":"2-3 words","sub":"3-5 words"},{"icon":"...","title":"...","sub":"..."},{"icon":"...","title":"...","sub":"..."}]}
+  10. {"type":"note_card","anchor":"verbatim 3-5 words","step_num":"01","step_label":"ACTION STEP","note_hdr":"e.g. TOMORROW · #1 PRIORITY","note_text":"Short italic action sentence from script","badge_text":"Loop closed","stock_query":"notebook pen dark desk"}
+      - Warm tactile cream card floating over a dark moody desk photo!
+  11. {"type":"compare2","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","bad_label":"OLD WAY","bad_quote":"Short quote","bad_note":"Short consequence","good_label":"BETTER WAY","good_quote":"Short quote","good_note":"Short benefit"}
+  12. {"type":"phone","anchor":"verbatim 3-5 words","eyebrow":"SHORT 2-WORD CONTEXT","headline":"2-3 SHORT CAPS","accent":"ONE WORD FROM HEADLINE","date_label":"Day or Time Context","time":"4:41","app":"Slack · Work","sender":"Sender","message":"Exact short message from script","show_toggle":false,"toggle_label":"Work Notifications","tg_before":"On","tg_after":"Silenced","dnd_text":"Do Not Disturb · ON"}
+      - Only set "show_toggle":true when the script is actually about muting/silencing notifications or setting after-hours Do Not Disturb.
+  13. {"type":"bars","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","left_label":"Available Focus","left_pct":58,"right_label":"Drained / Distracted","right_pct":42,"stock_query":"dark silhouette mind night"}
+  14. {"type":"outro","anchor":"final CTA words","tagline":"Sharp weekly guides for focused professionals.","save_text":"Save for tonight"}
 
+- Prioritize rich visual storytelling: mix `hero_overlay`, `image_quote`, `flow3`, `compare2`, `note_card`, `phone`, `bars`, `browser_tabs`, `cards3`, `strike`, and moody `image` cuts — NEVER rely on just plain `image` + `punch`.
 - NEVER repeat the same punch headline twice in one video.
-- In "strike", "wrong" must be a natural English phrase like "LAZINESS", "WEAKNESS", or "OFFICE POLITICS" (never clunky words).
-- Only use "journal" if the script actually names a real researcher/study; otherwise use "image" or "cards3".
+- In "strike", "wrong" must be a natural English phrase like "LAZINESS", "WEAKNESS", or "OFFICE POLITICS".
+- Only use "journal" if the script actually names a real researcher/study; otherwise use "image_quote" or "note_card".
 - Every "anchor" MUST be copied verbatim from the provided section in chronological order.
 - Return STRICT valid JSON only. No markdown commentary."""
 
@@ -328,7 +338,7 @@ Style rules (STRICT):
     for si, sec_text in enumerate(script_sections):
         sec_wc = max(1, len(sec_text.split()))
         sec_dur = max(10.0, duration_sec * (sec_wc / total_words))
-        sec_desired = max(4, round(sec_dur / 3.2))
+        sec_desired = max(4, round(sec_dur / 2.9))
         is_first = si == 0
         is_last = si == len(script_sections) - 1
 
@@ -816,8 +826,12 @@ def build_hyperframes_project(
 ) -> None:
     comps = proj / "compositions"
     comps.mkdir(parents=True, exist_ok=True)
-    # Hide captions during punch, strike, and outro scenes (never duplicate text!)
-    hide_ranges = [(s["t"] - 0.04, s["e"] + 0.04) for s in scenes if s.get("type") in ("punch", "strike", "outro")]
+    # Hide captions whenever big headline/emotional text or Subscribe outro is on screen (never duplicate text!)
+    hide_ranges = [
+        (s["t"] - 0.04, s["e"] + 0.04)
+        for s in scenes
+        if s.get("type") in ("punch", "strike", "hero_overlay", "image_quote", "outro")
+    ]
 
     # Merge hyphen tokens cleanly
     merged = []
@@ -827,7 +841,7 @@ def build_hyperframes_project(
         else:
             merged.append(dict(w))
 
-    # Group visible words into 5-6 word chunks with ZERO overlap
+    # Group visible words into STRICT 5-6 word bold chunks (never 7+!) with ZERO overlap
     runs, cur = [], []
     for w in merged:
         mid = (w["s"] + w["e"]) / 2
@@ -852,7 +866,7 @@ def build_hyperframes_project(
         if buf:
             if chunks and chunks[-1][-1]["e"] > run[0]["s"] - 0.8 and len(buf) < 4:
                 m2 = chunks[-1] + buf
-                if len(m2) <= 7:
+                if len(m2) <= 6:
                     chunks[-1] = m2
                 else:
                     sp = (len(m2) + 1) // 2
@@ -875,13 +889,13 @@ def build_hyperframes_project(
             txt = re.sub(r"[^\w'’\-.,?!]", "", w["w"]).upper()
             spans.append(f'<span class="cw" id="{wid}">{H.escape(txt)}</span>')
             w_on = max(c_start, w["s"] - 0.01)
-            cap_js.append(f'tl.set("#{wid}",{{color:"#38BDF8",textShadow:"0 0 22px rgba(56,189,248,0.85), 0 0 6px rgba(56,189,248,0.5)"}},{w_on:.3f});')
+            cap_js.append(f'tl.set("#{wid}",{{color:"#38BDF8",textShadow:"0 0 28px rgba(56,189,248,0.9), 0 0 8px rgba(56,189,248,0.55), 0 4px 18px rgba(0,0,0,0.95)"}},{w_on:.3f});')
             if wi + 1 < len(ch):
                 w_off = max(w_on + 0.04, ch[wi + 1]["s"] - 0.01)
-                cap_js.append(f'tl.set("#{wid}",{{color:"#F4F4F2",textShadow:"0 4px 18px rgba(0,0,0,0.92)"}},{w_off:.3f});')
+                cap_js.append(f'tl.set("#{wid}",{{color:"#F4F4F2",textShadow:"0 6px 24px rgba(0,0,0,0.96), 0 2px 6px rgba(0,0,0,0.95)"}},{w_off:.3f});')
         cid = f"cg_{ci}"
         llen = len(" ".join(x["w"] for x in ch))
-        fs = 42 if llen > 42 else (46 if llen > 36 else 50)
+        fs = 48 if llen > 44 else (54 if llen > 36 else 60)
         cap_html.append(f'<div class="cg" id="{cid}" style="font-size:{fs}px">{" ".join(spans)}</div>')
         cap_js.append(f'tl.set("#{cid}",{{opacity:0}},0);tl.set("#{cid}",{{opacity:1}},{c_start:.3f});tl.set("#{cid}",{{opacity:0}},{c_end:.3f});')
 
@@ -889,9 +903,9 @@ def build_hyperframes_project(
 <div id="root" data-composition-id="captions" data-width="1920" data-height="1080" data-start="0" data-duration="{end_sec:.3f}">
 <style>
 #root {{ position: relative; width: 1920px; height: 1080px; overflow: hidden; background: transparent; pointer-events: none; }}
-.cap-wrap {{ position: absolute; left: 80px; right: 80px; top: 676px; height: 76px; display: flex; align-items: center; justify-content: center; }}
-.cg {{ position: absolute; left: 0; right: 0; text-align: center; font-family: "Montserrat", sans-serif; font-weight: 900; line-height: 1.08; letter-spacing: -0.015em; text-transform: uppercase; white-space: nowrap; color: #F4F4F2; opacity: 0; }}
-.cw {{ display: inline-block; margin: 0 0.13em; color: #F4F4F2; text-shadow: 0 4px 18px rgba(0,0,0,0.92), 0 0 2px rgba(0,0,0,0.9); }}
+.cap-wrap {{ position: absolute; left: 72px; right: 72px; top: 862px; height: 86px; display: flex; align-items: center; justify-content: center; }}
+.cg {{ position: absolute; left: 0; right: 0; text-align: center; font-family: "Montserrat", sans-serif; font-weight: 900; line-height: 1.04; letter-spacing: -0.02em; text-transform: uppercase; white-space: nowrap; color: #F4F4F2; opacity: 0; }}
+.cw {{ display: inline-block; margin: 0 0.14em; color: #F4F4F2; text-shadow: 0 6px 24px rgba(0,0,0,0.96), 0 2px 6px rgba(0,0,0,0.95), 0 0 2px rgba(0,0,0,0.95); }}
 </style>
 <div class="cap-wrap" data-layout-allow-overlap="true">{chr(10).join(cap_html)}</div>
 <script>(function(){{const tl=gsap.timeline({{paused:true}});{"".join(cap_js)}window.__timelines=window.__timelines||{{}};window.__timelines["captions"]=tl;}})();</script>
@@ -924,21 +938,68 @@ def build_hyperframes_project(
                 sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.02,x:16}},{{scale:1.09,x:-14,duration:{dur:.2f},ease:"none"}},{t:.3f});')
             else:
                 sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.08,y:-10}},{{scale:1.01,y:8,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+        elif typ == "hero_overlay":
+            bg_tag = f'<img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>' if s.get("_img") else '<div class="bg-base"></div>'
+            eyebrow = H.escape(str(s.get("eyebrow") or "IT IS"))
+            t_main = H.escape(str(s.get("title") or "").upper())
+            t_it = H.escape(str(s.get("italic_accent") or ""))
+            sc_blocks.append(
+                f'<div class="sc" id="{sid}">{bg_tag}'
+                f'<div class="vignette-side"></div>'
+                f'<div class="ar-label" id="{sid}_lb">'
+                f'<div class="ar-eyebrow mono">{eyebrow}</div>'
+                f'<div class="ar-title">{t_main}<br/><span class="serif-it cyan-glow" style="text-transform:none;font-size:108px">{t_it}</span></div>'
+                f'</div></div>'
+            )
+            if s.get("_img"):
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0}},{{scale:1.08,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_lb",{{x:42,opacity:0}},{{x:0,opacity:1,duration:0.38,ease:"expo.out"}},{t + 0.12:.3f});')
+        elif typ == "image_quote":
+            bg_tag = f'<img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>' if s.get("_img") else '<div class="bg-base"></div>'
+            hq = H.escape(str(s.get("headline") or "").upper())
+            hacc = H.escape(str(s.get("accent") or "").upper())
+            if hacc and hacc in hq:
+                hq = hq.replace(hacc, f'<span class="cyan-glow">{hacc}</span>', 1)
+            sub_it = H.escape(str(s.get("sub_italic") or ""))
+            sub_acc = H.escape(str(s.get("sub_accent") or ""))
+            if sub_acc and sub_acc.lower() in sub_it.lower():
+                sub_it = re.sub(
+                    re.escape(sub_acc),
+                    lambda m: f'<span class="cyan-glow" style="font-family:Montserrat,sans-serif;font-style:normal;font-weight:900;text-transform:uppercase;font-size:58px">{m.group(0)}</span>',
+                    sub_it, count=1, flags=re.I,
+                )
+            sub_block = f'<div class="serif-it" id="{sid}_b" style="font-size:56px;color:#E2E8F0;margin-top:26px">{sub_it}</div>' if sub_it else ""
+            sc_blocks.append(
+                f'<div class="sc" id="{sid}">{bg_tag}'
+                f'<div class="vignette-dim"></div>'
+                f'<div class="k-center">'
+                f'<div class="k-big" id="{sid}_a" style="font-size:106px">{hq}</div>'
+                f'{sub_block}</div></div>'
+            )
+            if s.get("_img"):
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0}},{{scale:1.08,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_a",{{y:30,opacity:0.25}},{{y:0,opacity:1,duration:0.34,ease:"expo.out"}},{t:.3f});')
+            if sub_it:
+                sc_js.append(f'tl.fromTo("#{sid}_b",{{y:24,opacity:0}},{{y:0,opacity:1,duration:0.4,ease:"expo.out"}},{t + min(0.85, dur * 0.35):.3f});')
         elif typ == "punch":
             l1 = H.escape(str(s.get("line1", "")).upper())
             l2 = H.escape(str(s.get("line2", "")).upper())
-            acc = str(s.get("accent", "")).upper()
+            acc = H.escape(str(s.get("accent", "")).upper())
+            sub_it = H.escape(str(s.get("sub_italic") or ""))
             def hl(txt):
                 if acc and acc in txt:
                     return txt.replace(acc, f'<span class="cyan-glow">{acc}</span>', 1)
                 return txt
+            sub_p = f'<div class="serif-it" id="{sid}_s" style="font-size:44px;color:#CBD5E1;margin-top:24px">{sub_it}</div>' if sub_it else ""
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><div class="bg-base"></div>'
                 f'<div class="k-center"><div class="k-big" id="{sid}_a">{hl(l1)}</div>'
-                f'<div class="k-big" id="{sid}_b" style="margin-top:10px">{hl(l2)}</div></div></div>'
+                f'<div class="k-big" id="{sid}_b" style="margin-top:10px">{hl(l2)}</div>{sub_p}</div></div>'
             )
-            sc_js.append(f'tl.fromTo("#{sid}_a",{{y:36,opacity:0}},{{y:0,opacity:1,duration:0.32,ease:"expo.out"}},{t + 0.04:.3f});')
-            sc_js.append(f'tl.fromTo("#{sid}_b",{{y:40,opacity:0}},{{y:0,opacity:1,duration:0.34,ease:"expo.out"}},{t + 0.34:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_a",{{y:32,opacity:0.25}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_b",{{y:36,opacity:0}},{{y:0,opacity:1,duration:0.32,ease:"expo.out"}},{t + 0.28:.3f});')
+            if sub_it:
+                sc_js.append(f'tl.fromTo("#{sid}_s",{{y:20,opacity:0}},{{y:0,opacity:1,duration:0.35,ease:"expo.out"}},{t + 0.62:.3f});')
         elif typ == "strike":
             st_lbl = H.escape(str(s.get("label", "IT ISN'T")).upper())
             st_wrg = H.escape(str(s.get("wrong", "")).upper())
@@ -965,6 +1026,110 @@ def build_hyperframes_project(
             sc_js.append(f'tl.fromTo("#{sid}_c",{{y:42,scale:0.96,opacity:0}},{{y:0,scale:1,opacity:1,duration:0.42,ease:"expo.out"}},{t + 0.04:.3f});')
             if f'id="{sid}_hl"' in sc_blocks[-1]:
                 sc_js.append(f'gsap.set("#{sid}_hl",{{scaleX:0}});tl.to("#{sid}_hl",{{scaleX:1,duration:0.55,ease:"power2.out"}},{t + 0.55:.3f});')
+        elif typ == "flow3":
+            items = (s.get("items") or [])[:3]
+            f_parts = []
+            for ci, it in enumerate(items):
+                icon_k = str(it.get("icon", "doc"))
+                if icon_k == "slack":
+                    ico_html = (
+                        '<div class="wico" style="background:#4A154B"><svg width="30" height="30" viewBox="0 0 24 24" fill="none">'
+                        '<path d="M6 15a2 2 0 1 1-2-2h2v2zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5z" fill="#36C5F0"/>'
+                        '<path d="M9 6a2 2 0 1 1 2-2v2H9zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5z" fill="#2EB67D"/>'
+                        '<path d="M18 9a2 2 0 1 1 2 2h-2V9zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5z" fill="#ECB22E"/>'
+                        '<path d="M15 18a2 2 0 1 1-2 2v-2h2zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5z" fill="#E01E5A"/></svg></div>'
+                    )
+                elif ci == 2:
+                    svg = ICON_SVGS.get(icon_k, ICON_SVGS["doc"])
+                    ico_html = f'<div class="wico" style="background:rgba(245,158,11,0.16);border:1.5px solid #F59E0B"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#FBBF24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">{svg}</svg></div>'
+                else:
+                    svg = ICON_SVGS.get(icon_k, ICON_SVGS["video"])
+                    ico_html = f'<div class="wico" style="background:rgba(56,189,248,0.16);border:1.5px solid #38BDF8"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">{svg}</svg></div>'
+                prog = int(it.get("progress") or 0)
+                prog_html = f'<div class="prog-track"><div class="prog-fill" style="width:{max(10, min(95, prog))}%"></div></div>' if prog > 0 else ""
+                badge_txt = str(it.get("badge") or "")
+                foot_txt = H.escape(str(it.get("foot") or f"Step #{ci + 1}"))
+                if badge_txt:
+                    foot_left = f'<span class="live-pill"><i class="live-dot"></i>{H.escape(badge_txt)}</span>'
+                elif ci == 2 and prog > 0:
+                    foot_left = f'<span style="color:#FBBF24">{prog}% · Open</span>'
+                else:
+                    foot_left = '<span style="color:#38BDF8">● Active</span>'
+                cls_acc = " accent" if ci == 2 else ""
+                f_parts.append(
+                    f'<div class="wcard{cls_acc}" id="{sid}_c{ci}">'
+                    f'<div class="wcard-hd">{ico_html}<div><div class="wcard-app">{H.escape(str(it.get("app", "")))}</div>'
+                    f'<div class="wcard-time">{H.escape(str(it.get("time", "")))}</div></div></div>'
+                    f'<div><div class="wcard-msg">{H.escape(str(it.get("msg", "")))}</div>{prog_html}</div>'
+                    f'<div class="wcard-foot">{foot_left}<span>{foot_txt}</span></div></div>'
+                )
+                if ci + 1 < len(items):
+                    f_parts.append(f'<svg class="ctx-arr" id="{sid}_a{ci + 1}" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 5l7 7-7 7"/></svg>')
+            sc_blocks.append(f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="ctx-stage">{"".join(f_parts)}</div></div>')
+            for ci in range(len(items)):
+                if ci == 0:
+                    sc_js.append(f'tl.fromTo("#{sid}_c0",{{y:20,opacity:0.45}},{{y:0,opacity:1,duration:0.26,ease:"expo.out"}},{t:.3f});')
+                else:
+                    d_at = t + min(0.55 * ci, max(0.25, dur * 0.28 * ci))
+                    sc_js.append(f'gsap.set(["#{sid}_a{ci}","#{sid}_c{ci}"],{{opacity:0}});tl.to("#{sid}_a{ci}",{{opacity:0.85,duration:0.18}},{max(t + 0.1, d_at - 0.1):.3f});tl.fromTo("#{sid}_c{ci}",{{y:28,opacity:0}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{d_at:.3f});')
+        elif typ == "browser_tabs":
+            tab_names = [
+                "Q3 Proposal", "Slack · #ops", "Inbox (14)", "Budget Sheet", "Team Sync",
+                "Client Notes", "Jira · Task", "Calendar", "Design Deck", "Review Doc",
+                "Analytics", "Draft v3", "Expense Form", "Roadmap", "Zoom Call",
+                "Feedback", "Metrics", "Contract", "Wiki Guide", "Slide Deck",
+            ]
+            tabs_h = "".join(
+                f'<div class="btab{" hot" if ti in (1, 2, 6, 11, 14) else ""}" id="{sid}_bt{ti}"><i class="bdot"></i><span>{H.escape(nm)}</span></div>'
+                for ti, nm in enumerate(tab_names)
+            )
+            ov_n = max(8, min(20, int(s.get("overload_count", 20))))
+            calm_t = H.escape(str(s.get("calm_title") or "ONE JOB.").upper())
+            calm_s = H.escape(str(s.get("calm_sub") or "Clean mind. Deep focus."))
+            ov_s = H.escape(str(s.get("overload_sub") or "Still burning energy inside your head."))
+            sc_blocks.append(
+                f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="br-stage">'
+                f'<div class="br-meta"><div class="br-time mono">{H.escape(str(s.get("eyebrow") or "BY 5:00 PM").upper())}</div>'
+                f'<div class="br-count" id="{sid}_cnt">1 OPEN TAB</div></div>'
+                f'<div class="browser" id="{sid}_br"><div class="br-top">'
+                f'<div class="br-dots"><i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i></div>'
+                f'<div class="br-tabs">{tabs_h}</div></div>'
+                f'<div class="br-body">'
+                f'<div class="br-calm" id="{sid}_m1"><div class="br-calm-title">{calm_t}</div><div class="br-calm-sub">{calm_s}</div></div>'
+                f'<div class="br-calm" id="{sid}_m2" style="display:none"><div class="br-calm-title"><span style="color:#FCA5A5;text-shadow:0 0 28px rgba(239,68,68,0.55)">{ov_n}</span> OPEN TABS.</div><div class="br-calm-sub">{ov_s}</div></div>'
+                f'</div></div></div></div>'
+            )
+            sc_js.append(f'tl.fromTo("#{sid}_br",{{y:28,opacity:0.45}},{{y:0,opacity:1,duration:0.32,ease:"expo.out"}},{t:.3f});')
+            for ti in range(1, 20):
+                sc_js.append(f'tl.set("#{sid}_bt{ti}",{{display:"none",opacity:0}},0);')
+            sc_js.append(f'tl.set("#{sid}_bt0",{{display:"flex",opacity:1}},{t:.3f});')
+            swap_at = t + min(1.35, dur * 0.42)
+            for ti in range(1, ov_n):
+                sc_js.append(f'tl.set("#{sid}_bt{ti}",{{display:"flex",opacity:1}},{swap_at + ti * 0.055:.3f});')
+            sc_js.append(f'tl.set("#{sid}_m1",{{display:"none"}},{swap_at + 0.18:.3f});tl.set("#{sid}_m2",{{display:"block",opacity:1}},{swap_at + 0.18:.3f});')
+            sc_js.append(f'tl.set("#{sid}_cnt",{{innerText:"{ov_n} OPEN TABS",className:"br-count warn"}},{swap_at + 0.65:.3f});')
+        elif typ == "note_card":
+            bg_tag = f'<img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>' if s.get("_img") else '<div class="bg-base"></div>'
+            st_num = H.escape(str(s.get("step_num") or "01"))
+            st_lbl = H.escape(str(s.get("step_label") or "ACTION STEP").upper())
+            n_hdr = H.escape(str(s.get("note_hdr") or "KEY TAKEAWAY").upper())
+            n_txt = H.escape(str(s.get("note_text") or ""))
+            b_txt = H.escape(str(s.get("badge_text") or "Loop closed"))
+            sc_blocks.append(
+                f'<div class="sc" id="{sid}">{bg_tag}'
+                f'<div class="vignette-dim"></div>'
+                f'<div class="nb-badge mono" id="{sid}_bd"><b>{st_num}</b><span>{st_lbl}</span></div>'
+                f'<div class="note-stage"><div class="note-paper" id="{sid}_np">'
+                f'<div class="nb-ink-hdr mono">{n_hdr}</div>'
+                f'<div class="nb-ink-task">{n_txt}</div>'
+                f'<div class="nb-ink-check" id="{sid}_ck"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg><span>{b_txt}</span></div>'
+                f'</div></div></div>'
+            )
+            if s.get("_img"):
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0}},{{scale:1.07,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_bd",{{x:-20,opacity:0.4}},{{x:0,opacity:1,duration:0.28,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_np",{{y:28,opacity:0.35}},{{y:0,opacity:1,duration:0.36,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'gsap.set("#{sid}_ck",{{scale:0.75,opacity:0}});tl.to("#{sid}_ck",{{scale:1,opacity:1,duration:0.32,ease:"back.out(2)"}},{t + min(1.15, dur * 0.45):.3f});')
         elif typ == "cards3":
             items = (s.get("items") or [])[:3]
             cards_h = []
@@ -1013,13 +1178,19 @@ def build_hyperframes_project(
             date_lbl = H.escape(str(s.get("date_label") or ""))
             show_toggle = bool(s.get("show_toggle", False))
             toggle_lbl = H.escape(str(s.get("toggle_label") or "Work Notifications"))
+            tg_before = H.escape(str(s.get("tg_before") or "On"))
+            tg_after = H.escape(str(s.get("tg_after") or "Silenced"))
             dnd_txt = H.escape(str(s.get("dnd_text") or "Do Not Disturb · ON"))
             toggle_block = (
                 f'<div class="ph-toggle"><div class="tg-pill" id="{sid}_tgp"><i class="tg-knob" id="{sid}_tgk"></i></div>'
-                f'<div style="font-size:19px;font-weight:700;color:#F4F4F2">{toggle_lbl}</div></div>'
+                f'<div><div style="font-size:20px;font-weight:700;color:#F4F4F2">{toggle_lbl}</div>'
+                f'<div style="font-size:15px;color:#94A3B8" id="{sid}_tgs">{tg_before}</div></div></div>'
                 if show_toggle else ""
             )
-            dnd_block = f'<div class="ph-dnd" id="{sid}_dnd">{dnd_txt}</div>' if show_toggle else ""
+            dnd_block = (
+                f'<div class="ph-dnd" id="{sid}_dnd"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span>{dnd_txt}</span></div>'
+                if show_toggle else ""
+            )
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="ph-stage">'
                 f'<div class="ph-copy"><div class="ph-step mono">{eyebrow}</div>'
@@ -1034,21 +1205,33 @@ def build_hyperframes_project(
                 f'</div></div></div></div>'
             )
             sc_js.append(f'tl.fromTo("#{sid}_ph",{{y:32,opacity:0.4}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t:.3f});')
-            sc_js.append(f'gsap.set("#{sid}_nt",{{opacity:0}});tl.fromTo("#{sid}_nt",{{y:-28,opacity:0}},{{y:0,opacity:1,duration:0.32,ease:"back.out(1.7)"}},{t + 0.35:.3f});')
+            sc_js.append(f'gsap.set("#{sid}_nt",{{opacity:0}});tl.fromTo("#{sid}_nt",{{y:-34,opacity:0}},{{y:0,opacity:1,duration:0.34,ease:"back.out(1.7)"}},{t + 0.35:.3f});')
+            # Subtle vibration shake when message arrives (signature demo2 touch!)
+            sc_js.append(f'tl.to("#{sid}_ph",{{x:-6,duration:0.06,yoyo:true,repeat:5,ease:"sine.inOut"}},{t + 0.42:.3f});')
             if show_toggle:
-                tg_at = t + min(1.6, dur * 0.55)
-                sc_js.append(f'gsap.set("#{sid}_dnd",{{opacity:0}});tl.to("#{sid}_tgk",{{x:32,duration:0.25,ease:"power2.out"}},{tg_at:.3f});tl.to("#{sid}_tgp",{{backgroundColor:"#38BDF8",duration:0.25}},{tg_at:.3f});tl.fromTo("#{sid}_dnd",{{y:14,opacity:0}},{{y:0,opacity:1,duration:0.28}},{tg_at:.3f});')
+                tg_at = t + min(1.55, dur * 0.55)
+                sc_js.append(
+                    f'gsap.set("#{sid}_dnd",{{opacity:0}});tl.to("#{sid}_tgk",{{x:32,duration:0.25,ease:"power2.out"}},{tg_at:.3f});'
+                    f'tl.to("#{sid}_tgp",{{backgroundColor:"#38BDF8",duration:0.25}},{tg_at:.3f});'
+                    f'tl.set("#{sid}_tgs",{{innerText:{json.dumps(tg_after)}}},{tg_at + 0.08:.3f});'
+                    f'tl.fromTo("#{sid}_dnd",{{y:14,opacity:0}},{{y:0,opacity:1,duration:0.28}},{tg_at:.3f});'
+                )
         elif typ == "bars":
             lp = max(10, min(90, int(s.get("left_pct", 55))))
             rp = 100 - lp
+            bg_tag = f'<img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>' if s.get("_img") else '<div class="bg-base"></div>'
+            dim_layer = '<div class="vignette" style="background:rgba(17,18,22,0.58)"></div>' if s.get("_img") else ""
             sc_blocks.append(
-                f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="s8-overlay">'
+                f'<div class="sc" id="{sid}">{bg_tag}{dim_layer}<div class="s8-overlay">'
                 f'<div class="s8-pill mono">{H.escape(str(s.get("heading", "FOCUS SPLIT")).upper())}</div>'
-                f'<div class="s8-bar-card"><div class="s8-lbls"><span style="color:#38BDF8">{H.escape(str(s.get("left_label", "Available Focus")))} · {lp}%</span>'
+                f'<div class="s8-bar-card" id="{sid}_bc"><div class="s8-lbls"><span style="color:#38BDF8">{H.escape(str(s.get("left_label", "Available Focus")))} · {lp}%</span>'
                 f'<span style="color:#FCA5A5">{H.escape(str(s.get("right_label", "Drained")))} · {rp}%</span></div>'
                 f'<div class="s8-track"><div class="s8-now" id="{sid}_n"></div><div class="s8-stuck" id="{sid}_st" style="width:{rp}%"></div></div></div></div></div>'
             )
-            sc_js.append(f'gsap.set("#{sid}_st",{{opacity:0}});tl.to("#{sid}_n",{{scaleX:{lp/100:.2f},duration:0.75,ease:"power2.inOut"}},{t + 0.35:.3f});tl.to("#{sid}_st",{{opacity:1,duration:0.4}},{t + 0.55:.3f});')
+            if s.get("_img"):
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.06,x:-24}},{{scale:1.13,x:10,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_bc",{{y:26,opacity:0.4}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'gsap.set("#{sid}_st",{{opacity:0}});tl.to("#{sid}_n",{{scaleX:{lp/100:.2f},duration:0.7,ease:"power2.inOut"}},{t + 0.3:.3f});tl.to("#{sid}_st",{{opacity:1,duration:0.35}},{t + 0.5:.3f});')
         elif typ == "outro":
             parts = channel.upper().split()
             ch_html = (H.escape(" ".join(parts[:-1])) + ' <span class="cyan-glow">' + H.escape(parts[-1]) + '</span>') if len(parts) > 1 else f'<span class="cyan-glow">{H.escape(channel.upper())}</span>'
@@ -1089,15 +1272,60 @@ def build_hyperframes_project(
 .sc { position: absolute; inset: 0; opacity: 0; overflow: hidden; }
 .bg-base { position: absolute; inset: 0; background: repeating-radial-gradient(circle at 50% 42%, transparent 0 115px, rgba(56,189,248,0.035) 115px 116.5px), radial-gradient(ellipse 66% 54% at 82% 16%, rgba(56,189,248,0.16), transparent 62%), radial-gradient(ellipse 52% 46% at 18% 82%, rgba(56,189,248,0.07), transparent 64%), #111216; }
 .fullimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.vignette { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(17,18,22,0.22) 0%, rgba(17,18,22,0.06) 40%, rgba(17,18,22,0.68) 72%, rgba(17,18,22,0.94) 100%); }
+.vignette { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(17,18,22,0.22) 0%, rgba(17,18,22,0.06) 44%, rgba(17,18,22,0.68) 76%, rgba(17,18,22,0.95) 100%); }
+.vignette-side { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(17,18,22,0.14) 0%, rgba(17,18,22,0.28) 42%, rgba(17,18,22,0.82) 72%, rgba(17,18,22,0.95) 100%); }
+.vignette-dim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(17,18,22,0.52) 0%, rgba(17,18,22,0.40) 48%, rgba(17,18,22,0.86) 100%); }
+.serif-it { font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 600; }
 .cyan-glow { color: #38BDF8; text-shadow: 0 0 32px rgba(56,189,248,0.62), 0 0 10px rgba(56,189,248,0.42); }
 .mono { font-family: "JetBrains Mono", monospace; }
+.ar-label { position: absolute; right: 110px; top: 300px; text-align: right; max-width: 820px; }
+.ar-eyebrow { font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; color: #38BDF8; margin-bottom: 14px; }
+.ar-title { font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 92px; line-height: 0.96; letter-spacing: -0.03em; text-transform: uppercase; color: #F4F4F2; }
+.ctx-stage { position: absolute; left: 100px; right: 100px; top: 210px; height: 420px; display: flex; align-items: center; justify-content: center; gap: 36px; }
+.wcard { width: 460px; height: 310px; border-radius: 22px; padding: 30px; box-sizing: border-box; background: rgba(24,26,33,0.94); border: 1.5px solid #2F3646; box-shadow: 0 32px 80px rgba(0,0,0,0.62), inset 0 1px 0 rgba(255,255,255,0.08); display: flex; flex-direction: column; justify-content: space-between; }
+.wcard.accent { border-color: #38BDF8; box-shadow: 0 32px 80px rgba(0,0,0,0.62), 0 0 42px rgba(56,189,248,0.22), inset 0 1px 0 rgba(255,255,255,0.1); }
+.wcard-hd { display: flex; align-items: center; gap: 16px; }
+.wico { width: 58px; height: 58px; border-radius: 14px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.wcard-app { font-size: 22px; font-weight: 700; color: #F4F4F2; }
+.wcard-time { font-size: 15px; color: #94A3B8; margin-top: 2px; }
+.wcard-msg { font-size: 24px; line-height: 1.38; color: #E2E8F0; font-weight: 500; }
+.wcard-foot { display: flex; align-items: center; justify-content: space-between; font-size: 16px; font-weight: 600; color: #94A3B8; }
+.prog-track { width: 100%; height: 12px; border-radius: 6px; background: #262C3B; overflow: hidden; margin-top: 12px; }
+.prog-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #F59E0B, #F97316); }
+.live-pill { padding: 6px 14px; border-radius: 999px; background: rgba(239,68,68,0.18); color: #FCA5A5; border: 1px solid rgba(239,68,68,0.45); font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: #EF4444; }
+.ctx-arr { flex-shrink: 0; color: #38BDF8; opacity: 0.7; }
+.br-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 170px; }
+.br-meta { width: 1460px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+.br-time { font-size: 24px; font-weight: 700; color: #94A3B8; letter-spacing: 0.1em; }
+.br-count { padding: 10px 26px; border-radius: 999px; font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 26px; background: #181A21; border: 2px solid #38BDF8; color: #38BDF8; }
+.br-count.warn { border-color: #EF4444; color: #FCA5A5; background: rgba(239,68,68,0.14); }
+.browser { width: 1460px; height: 430px; border-radius: 22px; overflow: hidden; background: #181A21; border: 1.5px solid #2F3646; box-shadow: 0 42px 100px rgba(0,0,0,0.72), inset 0 1px 0 rgba(255,255,255,0.08); }
+.br-top { height: 74px; background: #0E1016; border-bottom: 1.5px solid #282E3D; display: flex; align-items: center; padding: 0 18px; gap: 10px; }
+.br-dots { display: flex; gap: 8px; margin-right: 12px; flex-shrink: 0; }
+.br-dots i { width: 13px; height: 13px; border-radius: 50%; display: block; }
+.br-tabs { display: flex; gap: 6px; flex: 1; overflow: hidden; align-items: flex-end; height: 56px; }
+.btab { height: 46px; padding: 0 14px; border-radius: 10px 10px 0 0; background: #202430; border: 1px solid #313849; border-bottom: none; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: #CBD5E1; white-space: nowrap; overflow: hidden; }
+.btab span { overflow: hidden; text-overflow: ellipsis; }
+.btab .bdot { width: 8px; height: 8px; border-radius: 50%; background: #38BDF8; flex-shrink: 0; }
+.btab.hot .bdot { background: #EF4444; box-shadow: 0 0 8px rgba(239,68,68,0.8); }
+.br-body { padding: 48px 56px; display: flex; align-items: center; justify-content: center; height: 356px; box-sizing: border-box; }
+.br-calm { text-align: center; width: 100%; }
+.br-calm-title { font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 72px; color: #F4F4F2; letter-spacing: -0.02em; }
+.br-calm-sub { font-size: 26px; color: #94A3B8; margin-top: 12px; }
+.nb-badge { position: absolute; left: 86px; top: 68px; display: flex; align-items: center; gap: 14px; padding: 12px 24px; border-radius: 999px; background: rgba(17,18,22,0.86); border: 1.5px solid #38BDF8; font-size: 20px; font-weight: 700; color: #F4F4F2; }
+.nb-badge b { color: #38BDF8; }
+.note-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 120px; }
+.note-paper { width: 780px; padding: 56px 64px; border-radius: 18px; background: linear-gradient(180deg, #F9F8F4 0%, #EFECE3 100%); color: #16181F; box-shadow: 0 50px 120px rgba(0,0,0,0.78), 0 0 80px rgba(56,189,248,0.12); transform: rotate(-0.8deg); }
+.nb-ink-hdr { font-size: 16px; letter-spacing: 0.14em; text-transform: uppercase; color: #646873; font-weight: 700; margin-bottom: 22px; padding-bottom: 12px; border-bottom: 1.5px solid rgba(31,34,42,0.22); }
+.nb-ink-task { font-family: "Playfair Display", Georgia, serif; font-style: italic; font-weight: 600; font-size: 46px; line-height: 1.28; color: #16181F; }
+.nb-ink-check { margin-top: 34px; display: inline-flex; align-items: center; gap: 10px; padding: 10px 20px; border-radius: 999px; background: rgba(14,165,233,0.16); border: 1.5px solid #0284C7; color: #0369A1; font-size: 18px; font-weight: 700; }
 .k-center { position: absolute; left: 100px; right: 100px; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .k-big { font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 112px; line-height: 1.02; letter-spacing: -0.03em; text-transform: uppercase; color: #F4F4F2; }
 .k-line { position: relative; display: inline-block; }
 .k-slash { position: absolute; left: -3%; right: -3%; top: 52%; height: 14px; border-radius: 7px; background: #EF4444; box-shadow: 0 0 26px rgba(239,68,68,0.7); transform-origin: 0% 50%; }
 .k-sub { margin-bottom: 20px; font-size: 28px; color: #64748B; font-weight: 600; letter-spacing: 0.1em; }
-.paper-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 240px; }
+.paper-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding-bottom: 140px; }
 .paper-card { width: 1160px; padding: 54px 68px; border-radius: 18px; background: linear-gradient(180deg, #F9F8F4 0%, #EFECE3 100%); color: #16171B; box-shadow: 0 50px 120px rgba(0,0,0,0.72), 0 0 80px rgba(56,189,248,0.12); }
 .paper-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 18px; border-bottom: 2px solid #D5D0C3; font-size: 16px; letter-spacing: 0.1em; text-transform: uppercase; color: #5B5952; font-weight: 600; }
 .paper-title { margin-top: 26px; font-family: "Playfair Display", Georgia, serif; font-weight: 700; font-size: 46px; line-height: 1.22; color: #16171B; }
@@ -1126,7 +1354,7 @@ def build_hyperframes_project(
 .em-badge.cyan { background: rgba(56,189,248,0.18); color: #38BDF8; border: 1px solid rgba(56,189,248,0.55); }
 .em-quote { font-family: "Playfair Display", Georgia, serif; font-size: 34px; line-height: 1.32; color: #F4F4F2; margin: 28px 0; }
 .em-foot { font-size: 19px; font-weight: 600; color: #94A3B8; }
-.ph-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 100px; padding-bottom: 340px; }
+.ph-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 100px; padding-bottom: 180px; }
 .ph-copy { width: 540px; }
 .ph-step { font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; color: #38BDF8; font-weight: 700; margin-bottom: 14px; }
 .ph-h { font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 60px; line-height: 1.02; color: #F4F4F2; text-transform: uppercase; }
@@ -1144,10 +1372,10 @@ def build_hyperframes_project(
 .ph-n-dot { width: 8px; height: 8px; border-radius: 50%; background: #EF4444; box-shadow: 0 0 10px #EF4444; }
 .ph-n-title { font-size: 16px; font-weight: 700; color: #F4F4F2; }
 .ph-n-body { font-size: 15px; color: #CBD5E1; margin-top: 4px; line-height: 1.35; }
-.ph-dnd { margin-top: auto; margin-bottom: 18px; padding: 10px 20px; border-radius: 999px; background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.55); color: #38BDF8; font-size: 15px; font-weight: 700; }
-.s8-overlay { position: absolute; left: 100px; right: 100px; top: 190px; display: flex; flex-direction: column; align-items: center; }
-.s8-pill { padding: 10px 24px; border-radius: 999px; background: rgba(17,18,22,0.72); border: 1px solid rgba(56,189,248,0.5); font-size: 18px; letter-spacing: 0.14em; color: #38BDF8; font-weight: 600; text-transform: uppercase; }
-.s8-bar-card { margin-top: 38px; width: 1040px; padding: 38px 46px; border-radius: 22px; background: rgba(24,26,33,0.92); border: 1.5px solid #2F3646; }
+.ph-dnd { margin-top: auto; margin-bottom: 18px; display: inline-flex; align-items: center; gap: 10px; padding: 10px 20px; border-radius: 999px; background: rgba(56,189,248,0.18); border: 1px solid rgba(56,189,248,0.55); color: #38BDF8; font-size: 15px; font-weight: 700; }
+.s8-overlay { position: absolute; left: 100px; right: 100px; top: 240px; display: flex; flex-direction: column; align-items: center; }
+.s8-pill { padding: 10px 24px; border-radius: 999px; background: rgba(17,18,22,0.78); border: 1px solid rgba(56,189,248,0.5); font-size: 18px; letter-spacing: 0.14em; color: #38BDF8; font-weight: 600; text-transform: uppercase; }
+.s8-bar-card { margin-top: 38px; width: 1040px; padding: 38px 46px; border-radius: 22px; background: rgba(17,18,22,0.84); border: 1.5px solid #2F3646; box-shadow: 0 32px 80px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08); }
 .s8-lbls { display: flex; justify-content: space-between; font-size: 24px; font-weight: 700; margin-bottom: 18px; }
 .s8-track { position: relative; width: 100%; height: 44px; border-radius: 22px; background: #222733; overflow: hidden; }
 .s8-now { height: 100%; width: 100%; background: linear-gradient(90deg, #0EA5E9, #38BDF8); transform-origin: 0% 50%; }
@@ -1313,16 +1541,17 @@ def main() -> None:
     used_px: set[int] = set()
     first_img_path = None
     flux_used = 0
-    max_flux = 14  # Keep hero FLUX art sharp while staying well inside free daily quota on 8-min videos
+    max_flux = 18  # Bespoke AI editorial art for hook, overlays, quotes & key beats inside daily free quota
     fb_i = 0
 
     for idx, s in enumerate(scenes):
-        if s.get("type") != "image":
+        if s.get("type") not in ("image", "hero_overlay", "image_quote", "bars", "note_card"):
             continue
         dst = img_dir / f"scene_{idx:03d}.jpg"
         ok = False
         prefer_flux = (
             idx == 0
+            or (s.get("type") in ("hero_overlay", "image_quote") and not s.get("is_broll_cut"))
             or (s.get("visual_source") == "flux" and not s.get("is_broll_cut") and bool(s.get("image_prompt")))
         )
         if prefer_flux and flux_used < max_flux:
