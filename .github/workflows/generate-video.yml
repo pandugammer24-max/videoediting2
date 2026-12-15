@@ -288,7 +288,7 @@ jobs:
           fi
 
           ffmpeg -y -v error -i video_only.mp4 -i work/audio/voice_tight.wav -i work/project/assets/ambient.wav \
-            -filter_complex "[1:a]volume=0.88,apad=whole_dur=${DUR}[vo];[2:a]volume=0.04,afade=t=in:d=1.2,afade=t=out:st=${FADE_OUT_START}:d=2.6[bg];[vo][bg]amix=inputs=2:duration=first:normalize=0[a]" \
+            -filter_complex "[1:a]volume=0.95,apad=whole_dur=${DUR}[vo];[2:a]volume=0.04,afade=t=in:d=1.2,afade=t=out:st=${FADE_OUT_START}:d=2.6[bg];[vo][bg]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=9[a]" \
             -map 0:v:0 -map "[a]" -c:v copy -c:a aac -b:a 192k -ar 48000 -movflags +faststart -shortest "$OUT_MP4"
           ls -lh "$OUT_MP4"
 
@@ -319,14 +319,17 @@ jobs:
             echo "## ${TITLE}"
             echo ""
             echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Rendered in:** ${PARTS_N} parallel parts  ·  **Voice:** \`am_michael\`"
-            echo "- **Direct MP4 Download (NO zip):** [${MP4_NAME}](${RELEASE_DL})"
+            echo "- **Direct MP4 (NO zip):** [${MP4_NAME}](${RELEASE_DL})"
+            echo "- **Thumbnail:** [thumbnail.png](https://github.com/${REPO}/releases/download/${TAG}/thumbnail.png)"
             echo ""
             if [ "$IS_PRIVATE" = "false" ]; then
-              echo "### Preview"
-              echo "<video src=\"${RELEASE_DL}\" controls width=\"720\"></video>"
+              THUMB_URL="https://github.com/${REPO}/releases/download/${TAG}/thumbnail.png"
+              echo "![Thumbnail](${THUMB_URL})"
+              echo ""
+              echo "> *Note:* GitHub Job Summary/Releases block inline \`<video>\` streaming for Release URLs (\`Content-Disposition: attachment\`), so click the **\`${MP4_NAME}\`** link above to download directly (**NO zip!**). Want 1-click browser streaming? I can enable a free **GitHub Pages** watch player page!"
               echo ""
             else
-              echo "> *Private repo:* Click **\`${MP4_NAME}\`** above or in **Assets** below to download/play directly — no zip extraction needed."
+              echo "> *Private repo:* Click **\`${MP4_NAME}\`** above or in **Assets** below to download directly — no zip extraction needed."
               echo ""
             fi
             echo "### Audio & Loudness Check"
