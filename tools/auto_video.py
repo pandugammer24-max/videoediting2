@@ -240,18 +240,18 @@ def synthesize_tts_chunked(script_text: str, audio_dir: pathlib.Path, hf_bin: st
 
 
 _FALLBACK_STOCK_QUERIES = [
-    "dark office night",
-    "empty meeting room",
-    "laptop desk dark",
-    "city skyline night",
-    "rain window night",
-    "coffee cup dark desk",
-    "office hallway night",
-    "silhouette window dusk",
-    "notebook pen dark",
-    "night street bokeh",
-    "minimal dark architecture",
-    "desk lamp night",
+    "dark minimal architecture",
+    "night city skyline dark",
+    "empty desk lamp night",
+    "rain window night dark",
+    "minimal shadow concrete",
+    "closed laptop dark",
+    "dark corridor light",
+    "foggy night street",
+    "minimal dark clock",
+    "dark glass reflection",
+    "black notebook pen",
+    "moonlight window shadow",
 ]
 
 _STOP_WORDS = {
@@ -291,41 +291,32 @@ def generate_scene_plan(title: str, script_text: str, words: list[dict], duratio
     script_sections = _chunk_script_words(script_text, max_words=300)
     total_words = max(1, len(script_text.split()))
 
-    system = """You are an elite YouTube film director for a sleek, emotional, heart-touching dark Psychology & Self-Improvement channel (Obsidian #111216, Off-White #F4F4F2, Electric Cyan #38BDF8, pairing bold Montserrat Black with reflective Playfair Display Italic).
-Style rules (STRICT):
-- PACING: Fast, cinematic, emotionally moving! New visual every 2.8-3.6s (max 4.5s).
-- NEVER use coding/terminal metaphors, markdown files, programmer icons, or cheesy smiling stock people.
-- Every visual must feel like a high-end documentary film AND literally depict the exact object, action, or emotion spoken in that exact anchor phrase (never generic office walls).
+    system = """You are an elite YouTube film director for a sleek, emotional, high-craft dark Psychology & Career channel (Obsidian #111216, Off-White #F4F4F2, Electric Cyan #38BDF8, pairing bold Montserrat Black with reflective Playfair Display Italic).
+CRITICAL ANTI-HALLUCINATION RULES (STRICT):
+- EVERY word of on-screen text (headlines, quotes, cards, badges, messages) MUST come directly from THIS script's actual story, examples, and phrases. NEVER invent unrelated slogans or copy generic self-help cliches (like "Blame others", "Take responsibility", "Mixed Emotions", "20 open tabs", "Appreciation", "Confusion").
+- PACING: Fast, cinematic, dynamic! New visual every 2.8-3.6s (max 4.5s).
+- NEVER show smiling corporate teams, handshakes, bright offices, close-up human faces, selfies, food, cartoons, coding terminals, or markdown files.
+- Every "image_prompt" MUST describe a specific, concrete, physical dark-studio STILL-LIFE or wide architectural scene (e.g. closed laptop beside evening window, empty glass conference table, glowing phone face-up on dark oak desk, dimly lit hallway with closed door) — NEVER abstract words like "confusion" or "appreciation", and NEVER readable text/numbers/screens/calendars/clocks-with-words/floating-rings.
 - Vary scene types constantly; NEVER repeat the same type twice in a row.
-- Available scene types (exact JSON schema):
-  1. {"type":"image","anchor":"verbatim 3-5 words","visual_source":"stock|flux","image_prompt":"Intimate cinematic still-life or solitary moody photograph evoking the exact emotion (only when flux)","stock_query":"2-3 concrete visual words for Pixabay photo"}
-     - "stock" for literal shots (office, desk, meeting, skyline, hallway, rain window, coffee, notebook, silhouette).
-     - "flux" for emotional/symbolic hero shots (max 2-3 per section).
-     - NEVER describe computer screens with text/numbers, calendars, clocks with words/days, signs, readable papers, or floating circles/rings!
-  2. {"type":"hero_overlay","anchor":"verbatim 3-5 words","eyebrow":"1-2 WORDS","title":"1-2 CAPS","italic_accent":"1-2 Reflective Words","visual_source":"flux","image_prompt":"Moody dark minimalist studio image with subject cleanly on the LEFT side and dark negative space on the RIGHT side for typography, subtle cyan rim light, zero text","stock_query":"dark silhouette left night"}
-     - USE 1-2 per video/section for iconic concept reveals!
-  3. {"type":"image_quote","anchor":"verbatim 3-5 words","headline":"2-4 SHORT CAPS","accent":"1 KEY WORD","sub_italic":"Short poetic line (4-7 words)","sub_accent":"1-2 key words","visual_source":"flux","image_prompt":"Peaceful moody dark still-life photo (e.g. closed laptop by dusk window, calm night desk), soft bokeh, clean dark center space, zero text","stock_query":"calm dark desk night"}
-     - USE near emotional turning points and right before the outro!
-  4. {"type":"punch","anchor":"verbatim 3-5 words","line1":"2-3 SHORT CAPS","line2":"1-3 SHORT CAPS","accent":"ONE WORD FROM line1/line2","sub_italic":"optional short quiet reflection"}
-  5. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"1-2 NATURAL WORDS"}
-  6. {"type":"journal","anchor":"verbatim 3-5 words","journal":"Exact Real Journal Name","title":"Exact Real Paper Title","highlight":"2-3 word phrase from title","author":"Researcher Name","affiliation":"University","year":"YYYY"}
-  7. {"type":"flow3","anchor":"verbatim 3-5 words","items":[{"icon":"slack|video|doc|clock|shield|pen|bolt|brain|heart|target","app":"App or Moment","time":"e.g. Just now","msg":"Short realistic quote or title","foot":"Label","badge":"","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"Live now","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"","progress":42}]}
-     - Great for showing 3 sequential workplace triggers, distractions, or moments (connected by glowing cyan arrows!).
-  8. {"type":"browser_tabs","anchor":"verbatim 3-5 words","eyebrow":"e.g. BY 5:00 PM","calm_title":"ONE JOB.","calm_sub":"Clean mind. Deep focus.","overload_count":20,"overload_sub":"Still burning energy inside your head."}
-     - Use ONCE when the script talks about overwhelm, multitasking, overthinking, endless pings, or scattered mental tabs.
-  9. {"type":"cards3","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","items":[{"icon":"chat|video|doc|clock|bell_off|shield|pen|check|bolt|brain|heart|target","title":"2-3 words","sub":"3-5 words"},{"icon":"...","title":"...","sub":"..."},{"icon":"...","title":"...","sub":"..."}]}
-  10. {"type":"note_card","anchor":"verbatim 3-5 words","step_num":"01","step_label":"ACTION STEP","note_hdr":"e.g. TOMORROW · #1 PRIORITY","note_text":"Short italic action sentence from script","badge_text":"Loop closed","stock_query":"notebook pen dark desk"}
-      - Warm tactile cream card floating over a dark moody desk photo!
-  11. {"type":"compare2","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","bad_label":"OLD WAY","bad_quote":"Short quote","bad_note":"Short consequence","good_label":"BETTER WAY","good_quote":"Short quote","good_note":"Short benefit"}
-  12. {"type":"phone","anchor":"verbatim 3-5 words","eyebrow":"SHORT 2-WORD CONTEXT","headline":"2-3 SHORT CAPS","accent":"ONE WORD FROM HEADLINE","date_label":"Day or Time Context","time":"4:41","app":"Slack · Work","sender":"Sender","message":"Exact short message from script","show_toggle":false,"toggle_label":"Work Notifications","tg_before":"On","tg_after":"Silenced","dnd_text":"Do Not Disturb · ON"}
-      - Only set "show_toggle":true when the script is actually about muting/silencing notifications or setting after-hours Do Not Disturb.
-  13. {"type":"bars","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","left_label":"Available Focus","left_pct":58,"right_label":"Drained / Distracted","right_pct":42,"stock_query":"dark silhouette mind night"}
-  14. {"type":"outro","anchor":"final CTA words","tagline":"Sharp weekly guides for focused professionals.","save_text":"Save for tonight"}
+- Available scene types (exact JSON schema — replace ALL angle-bracket placeholders with content from THIS script):
+  1. {"type":"image","anchor":"verbatim 3-5 words","visual_source":"flux","image_prompt":"<concrete physical dark-studio still-life or wide moody scene depicting this exact sentence — NO close-up faces, NO readable text>"}
+  2. {"type":"hero_overlay","anchor":"verbatim 3-5 words","eyebrow":"<1-2 WORDS>","title":"<1-2 CAPS FROM SCRIPT>","italic_accent":"<1-2 Reflective Words From Script>","visual_source":"flux","image_prompt":"<moody dark studio object/silhouette cleanly on LEFT side, dark empty space on RIGHT side, subtle cyan rim light, NO close-up face, NO text>"}
+  3. {"type":"image_quote","anchor":"verbatim 3-5 words","headline":"<2-4 SHORT CAPS FROM SCRIPT>","accent":"<1 KEY WORD>","sub_italic":"<short 4-7 word phrase matching this moment>","sub_accent":"<1-2 key words>","visual_source":"flux","image_prompt":"<calm wide dark still-life object or dusk architectural scene, NO human face, dark center space, NO text>"}
+  4. {"type":"punch","anchor":"verbatim 3-5 words","line1":"<2-3 CAPS FROM SCRIPT>","line2":"<1-3 CAPS FROM SCRIPT>","accent":"<1 WORD FROM line1/line2>","sub_italic":"<optional quiet 3-6 word line>"}
+  5. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"<1-2 word misconception actually named in this script>"}
+  6. {"type":"journal","anchor":"verbatim 3-5 words","journal":"<Exact Real Journal Name>","title":"<Exact Real Paper Title>","highlight":"<2-3 word phrase from title>","author":"<Researcher Name>","affiliation":"<University>","year":"<YYYY>"}
+  7. {"type":"flow3","anchor":"verbatim 3-5 words","items":[{"icon":"slack|video|doc|clock|shield|pen|bolt|brain|heart|target","app":"<Real App/Moment From Script>","time":"<short time/context>","msg":"<short line from script>","foot":"<short label>","badge":"","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"","progress":0},{"icon":"...","app":"...","time":"...","msg":"...","foot":"...","badge":"","progress":45}]}
+  8. {"type":"browser_tabs","anchor":"verbatim 3-5 words","eyebrow":"<TIME CONTEXT FROM SCRIPT>","calm_title":"<2 SHORT WORDS>","calm_sub":"<short phrase from script>","overload_count":20,"overload_sub":"<short phrase from script>"}
+     - ONLY use "browser_tabs" if this script literally mentions tabs, multitasking, inbox flood, or constant app switching. Otherwise DO NOT use it.
+  9. {"type":"cards3","anchor":"verbatim 3-5 words","heading":"<SHORT HEADING FROM SCRIPT>","items":[{"icon":"chat|video|doc|clock|bell_off|shield|pen|check|bolt|brain|heart|target","title":"<2-3 words>","sub":"<3-5 words>"},{"icon":"...","title":"...","sub":"..."},{"icon":"...","title":"...","sub":"..."}]}
+  10. {"type":"note_card","anchor":"verbatim 3-5 words","step_num":"01","step_label":"<SHORT LABEL>","note_hdr":"<SHORT HEADER>","note_text":"<exact short line or action from script>","badge_text":"<2-word status>","image_prompt":"<dark overhead open blank notebook and pen on obsidian desk, warm dim light, zero text>"}
+  11. {"type":"compare2","anchor":"verbatim 3-5 words","heading":"<SHORT HEADING FROM SCRIPT>","bad_label":"<2 WORDS>","bad_quote":"<exact old phrase/behavior from script>","bad_note":"<short consequence>","good_label":"<2 WORDS>","good_quote":"<exact better phrase/behavior from script>","good_note":"<short benefit>"}
+  12. {"type":"phone","anchor":"verbatim 3-5 words","eyebrow":"<2-WORD CONTEXT>","headline":"<2-3 SHORT CAPS>","accent":"<1 WORD>","date_label":"<Day/Time from script>","time":"<HH:MM from script>","app":"<App name from script>","sender":"<Sender from script>","message":"<EXACT short message quoted in script>","show_toggle":false,"toggle_label":"Notifications","tg_before":"On","tg_after":"Silenced","dnd_text":"Do Not Disturb · ON"}
+      - Only set "show_toggle":true when the script is literally about muting notifications / Do Not Disturb.
+  13. {"type":"bars","anchor":"verbatim 3-5 words","heading":"<SHORT HEADING FROM SCRIPT>","left_label":"<Metric A from script>","left_pct":58,"right_label":"<Metric B from script>","right_pct":42,"image_prompt":"<dark minimal moody glass texture or architectural shadow background, zero faces, zero text>"}
+  14. {"type":"outro","anchor":"<final CTA words>","tagline":"Sharp weekly guides for focused professionals.","save_text":"Save for tonight"}
 
-- Prioritize rich visual storytelling: mix `hero_overlay`, `image_quote`, `flow3`, `compare2`, `note_card`, `phone`, `bars`, `browser_tabs`, `cards3`, `strike`, and moody `image` cuts — NEVER rely on just plain `image` + `punch`.
-- NEVER repeat the same punch headline twice in one video.
-- In "strike", "wrong" must be a natural English phrase like "LAZINESS", "WEAKNESS", or "OFFICE POLITICS".
-- Only use "journal" if the script actually names a real researcher/study; otherwise use "image_quote" or "note_card".
+- Only use "journal" if the script actually names a real researcher/study; never invent studies.
 - Every "anchor" MUST be copied verbatim from the provided section in chronological order.
 - Return STRICT valid JSON only. No markdown commentary."""
 
@@ -429,7 +420,67 @@ Style rules (STRICT):
             "accent_word": "THIS.",
             "image_prompt": f"Minimal glowing focal object symbolizing {title} on pure #111216 dark background, subtle #38BDF8 cyan rim light, zero text",
         }
+    all_scenes = sanitize_scene_plan(all_scenes, script_text, title)
     return {"thumbnail": thumbnail, "shorts": shorts, "scenes": all_scenes}
+
+
+def sanitize_scene_plan(scenes: list[dict], script_text: str, title: str) -> list[dict]:
+    """Strip hallucinated/leaked template text so every scene genuinely reflects the script."""
+    low_script = script_text.lower()
+    tab_allowed = any(k in low_script for k in ("tab", "multitask", "inbox", "notification", "ping", "overwhelm", "switch"))
+    banned_compare = ("blame others", "take responsibility")
+    cleaned: list[dict] = []
+    for idx, sc in enumerate(scenes):
+        typ = sc.get("type", "image")
+        sc = dict(sc)
+        if typ == "browser_tabs":
+            blob = f"{sc.get('calm_title', '')} {sc.get('overload_sub', '')}".lower()
+            if (not tab_allowed) or ("burning energy inside your head" in blob and "burning energy" not in low_script):
+                print(f"  ! Dropped off-script browser_tabs scene at index {idx}")
+                cleaned.append({
+                    "type": "image",
+                    "anchor": sc.get("anchor", ""),
+                    "visual_source": "flux",
+                    "image_prompt": f"Dark minimalist overhead desk with closed laptop and empty chair under soft cyan window light evoking {sc.get('anchor', title)}, zero text",
+                })
+                continue
+        if typ == "compare2":
+            bq = str(sc.get("bad_quote", "")).lower()
+            gq = str(sc.get("good_quote", "")).lower()
+            if any(p in bq or p in gq for p in banned_compare) and not any(p in low_script for p in banned_compare):
+                print(f"  ! Replaced generic compare2 scene ('{bq}'/'{gq}') with bespoke image")
+                cleaned.append({
+                    "type": "image",
+                    "anchor": sc.get("anchor", ""),
+                    "visual_source": "flux",
+                    "image_prompt": f"Moody empty glass-walled conference room at dusk with soft slate shadows and subtle cyan rim light evoking {sc.get('anchor', title)}, zero people, zero text",
+                })
+                continue
+        if typ in ("image_quote", "hero_overlay"):
+            # Ensure concrete non-face still-life prompt for crisp editorial framing
+            ip = str(sc.get("image_prompt") or "").strip()
+            if not ip or len(ip) < 12:
+                sc["image_prompt"] = (
+                    f"Calm wide dark studio still-life desk scene with closed notebook and subtle cyan rim light evoking {sc.get('anchor', title)}, zero faces, zero text"
+                )
+            elif "face" not in ip.lower():
+                sc["image_prompt"] = ip + ", wide framing, no close-up human face"
+            # Catch ultra-generic one-word cheese like "APPRECIATION" / "CONFUSION" / "MIXED EMOTIONS"
+            label_blob = f"{sc.get('title', '')} {sc.get('italic_accent', '')} {sc.get('headline', '')}".strip().lower()
+            if label_blob in ("thanks mixed emotions", "mixed emotions", "confusion", "appreciation", ""):
+                cleaned.append({
+                    "type": "image",
+                    "anchor": sc.get("anchor", ""),
+                    "visual_source": "flux",
+                    "image_prompt": sc["image_prompt"],
+                })
+                continue
+        if typ == "image" and not sc.get("image_prompt"):
+            sc["image_prompt"] = f"Minimalist dark studio still-life representing {sc.get('anchor', title)}, slate-obsidian tones with subtle cyan rim light, zero faces, zero text"
+        if typ == "image":
+            sc["visual_source"] = "flux"
+        cleaned.append(sc)
+    return cleaned
 
 
 def _fallback_scene_plan(title: str, script_text: str, n: int, channel: str, include_outro: bool = True) -> dict:
@@ -503,10 +554,10 @@ def fetch_cf_image(prompt: str, dst: pathlib.Path, size: tuple[int, int] = (1920
         return False
     url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     full_prompt = (
-        f"{prompt}. Cinematic dark minimalist editorial photography, well-lit subject with soft cyan-blue (#38BDF8) rim highlight, "
-        "deep obsidian charcoal (#111216) shadows, clean lower third, "
-        "no text, no letters, no numbers, no readable screens, no clocks with words, no calendars, no signs, "
-        "no floating circles or rings, no watermark, no logos."
+        f"{prompt}. Well-lit cinematic dark editorial still-life photography, clear visible subject with soft directional key light "
+        "and subtle cyan-blue (#38BDF8) rim highlight, deep slate-obsidian (#111216) shadows (NOT pitch black), shallow depth of field, "
+        "clean open lower third, strictly no close-up faces, no smiling people, no text, no letters, no numbers, "
+        "no readable screens, no clocks with words, no calendars, no signs, no floating circles or rings, no watermark, no logos."
     )
     body = json.dumps({"prompt": full_prompt, "steps": 4}).encode("utf8")
     req = urllib.request.Request(url, data=body, headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
@@ -515,7 +566,7 @@ def fetch_cf_image(prompt: str, dst: pathlib.Path, size: tuple[int, int] = (1920
             res = json.loads(r.read().decode("utf8"))
         b64 = res.get("result", {}).get("image")
         if b64:
-            _crop_16x9(base64.b64decode(b64), dst, size=size, darken=0.90)
+            _crop_16x9(base64.b64decode(b64), dst, size=size, darken=1.0, desaturate=0.92)
             return True
     except Exception as ex:
         print(f"  ! CF FLUX failed ({ex})")
@@ -524,19 +575,24 @@ def fetch_cf_image(prompt: str, dst: pathlib.Path, size: tuple[int, int] = (1920
 
 _BAD_PIXABAY_TAGS = (
     "cartoon", "illustration", "vector", "drawing", "clipart", "whiteboard", "icon",
-    "smile", "smiling", "happy", "cheerful", "thumbs up", "emoji", "logo", "banner",
-    "watermark", "meme", "comic", "anime",
+    "smile", "smiling", "happy", "cheerful", "laugh", "thumbs up", "emoji", "logo", "banner",
+    "watermark", "meme", "comic", "anime", "woman", "man", "person", "people", "human",
+    "face", "portrait", "selfie", "girl", "boy", "businesspeople", "team", "handshake",
+    "banana", "fruit", "food", "shoe", "sneaker", "pink", "nail", "manicure", "makeup",
+    "fashion", "dog", "cat", "wedding", "party", "beach", "flower", "colorful", "rainbow",
 )
 
 
 def fetch_pixabay_image(query: str, dst: pathlib.Path, used_ids: set[int], size: tuple[int, int] = (1920, 1080)) -> bool:
+    """Strict dark-mood still-life Pixabay fallback (rejects people, bright stock studios, food, weird items)."""
+    from io import BytesIO
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key or not query:
         return False
     q = urllib.parse.urlencode({
         "key": key, "q": query[:80], "image_type": "photo",
         "orientation": "horizontal", "safesearch": "true",
-        "min_width": 1280, "per_page": 20,
+        "min_width": 1280, "per_page": 25,
     })
     try:
         req = urllib.request.Request(f"https://pixabay.com/api/?{q}", headers={"User-Agent": "Mozilla/5.0"})
@@ -553,7 +609,16 @@ def fetch_pixabay_image(query: str, dst: pathlib.Path, used_ids: set[int], size:
             if not img_url:
                 continue
             with urllib.request.urlopen(urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as ir:
-                _crop_16x9(ir.read(), dst, size=size, darken=0.66, desaturate=0.78)
+                raw_bytes = ir.read()
+            # Reject overly bright white-studio or oversaturated photos before accepting!
+            arr = np.asarray(Image.open(BytesIO(raw_bytes)).convert("RGB"), dtype=np.float32)
+            mean_luma = float(0.299 * arr[:, :, 0].mean() + 0.587 * arr[:, :, 1].mean() + 0.114 * arr[:, :, 2].mean())
+            if mean_luma > 125.0 or mean_luma < 8.0:
+                continue
+            spread = float(np.mean(np.max(arr, axis=2) - np.min(arr, axis=2)))
+            if spread > 78.0:
+                continue
+            _crop_16x9(raw_bytes, dst, size=size, darken=0.62, desaturate=0.55)
             used_ids.add(hid)
             return True
     except Exception as ex:
@@ -779,8 +844,10 @@ def resolve_scene_times(scenes: list[dict], words: list[dict], end_sec: float, m
                     "type": "image",
                     "t": st,
                     "e": se,
-                    "visual_source": "stock",
-                    "stock_query": _query_from_text(span_txt, broll_counter),
+                    "anchor": span_txt[:80],
+                    "visual_source": "flux",
+                    "image_prompt": f"Wide moody dark editorial still-life evoking: {span_txt[:100]}",
+                    "stock_query": _FALLBACK_STOCK_QUERIES[broll_counter % len(_FALLBACK_STOCK_QUERIES)],
                     "is_broll_cut": True,
                 })
                 broll_counter += 1
@@ -804,8 +871,10 @@ def resolve_scene_times(scenes: list[dict], words: list[dict], end_sec: float, m
                 "type": "image",
                 "t": st,
                 "e": se,
-                "visual_source": "stock",
-                "stock_query": _query_from_text(span_txt or str(sc.get("stock_query", "")), broll_counter),
+                "anchor": span_txt[:80],
+                "visual_source": "flux",
+                "image_prompt": f"Wide moody dark editorial still-life evoking: {span_txt[:100]}",
+                "stock_query": _FALLBACK_STOCK_QUERIES[broll_counter % len(_FALLBACK_STOCK_QUERIES)],
                 "is_broll_cut": True,
             })
             broll_counter += 1
@@ -953,7 +1022,7 @@ def build_hyperframes_project(
             )
             if s.get("_img"):
                 sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0}},{{scale:1.08,duration:{dur:.2f},ease:"none"}},{t:.3f});')
-            sc_js.append(f'tl.fromTo("#{sid}_lb",{{x:42,opacity:0}},{{x:0,opacity:1,duration:0.38,ease:"expo.out"}},{t + 0.12:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_lb",{{x:28,opacity:0.65}},{{x:0,opacity:1,duration:0.32,ease:"expo.out"}},{t:.3f});')
         elif typ == "image_quote":
             bg_tag = f'<img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>' if s.get("_img") else '<div class="bg-base"></div>'
             hq = H.escape(str(s.get("headline") or "").upper())
@@ -1009,7 +1078,7 @@ def build_hyperframes_project(
                 f'<div class="k-big"><span class="k-line" id="{sid}_w">{st_wrg}'
                 f'<i class="k-slash" id="{sid}_sl"></i></span></div></div></div>'
             )
-            sc_js.append(f'gsap.set("#{sid}_sl",{{scaleX:0}});tl.fromTo("#{sid}_w",{{y:28,opacity:0}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t + 0.04:.3f});tl.to("#{sid}_sl",{{scaleX:1,duration:0.34,ease:"power2.inOut"}},{t + 0.65:.3f});tl.to("#{sid}_w",{{opacity:0.46,duration:0.25}},{t + 1.0:.3f});')
+            sc_js.append(f'gsap.set("#{sid}_sl",{{scaleX:0}});tl.fromTo("#{sid}_w",{{y:20,opacity:0.7}},{{y:0,opacity:1,duration:0.26,ease:"expo.out"}},{t:.3f});tl.to("#{sid}_sl",{{scaleX:1,duration:0.34,ease:"power2.inOut"}},{t + 0.55:.3f});tl.to("#{sid}_w",{{opacity:0.46,duration:0.25}},{t + 0.9:.3f});')
         elif typ == "journal":
             jt = H.escape(str(s.get("title", "")))
             h_phrase = H.escape(str(s.get("highlight", "")))
@@ -1023,7 +1092,7 @@ def build_hyperframes_project(
                 f'<div class="paper-affil">{H.escape(str(s.get("affiliation", "")))}</div></div>'
                 f'<div class="paper-year mono">{H.escape(str(s.get("year", "")))}</div></div></div></div></div>'
             )
-            sc_js.append(f'tl.fromTo("#{sid}_c",{{y:42,scale:0.96,opacity:0}},{{y:0,scale:1,opacity:1,duration:0.42,ease:"expo.out"}},{t + 0.04:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_c",{{y:26,scale:0.97,opacity:0.65}},{{y:0,scale:1,opacity:1,duration:0.36,ease:"expo.out"}},{t:.3f});')
             if f'id="{sid}_hl"' in sc_blocks[-1]:
                 sc_js.append(f'gsap.set("#{sid}_hl",{{scaleX:0}});tl.to("#{sid}_hl",{{scaleX:1,duration:0.55,ease:"power2.out"}},{t + 0.55:.3f});')
         elif typ == "flow3":
@@ -1165,9 +1234,9 @@ def build_hyperframes_project(
                 f'<div class="em-foot" style="color:#38BDF8">✓ {H.escape(str(s.get("good_note", "")))}</div></div>'
                 f'</div></div></div>'
             )
-            sc_js.append(f'tl.fromTo("#{sid}_l",{{x:-36,opacity:0}},{{x:0,opacity:1,duration:0.36,ease:"expo.out"}},{t + 0.1:.3f});')
-            sc_js.append(f'tl.fromTo("#{sid}_r",{{x:36,opacity:0}},{{x:0,opacity:1,duration:0.38,ease:"expo.out"}},{t + min(1.2, dur * 0.4):.3f});')
-            sc_js.append(f'tl.to("#{sid}_l",{{opacity:0.46,duration:0.3}},{t + min(1.7, dur * 0.55):.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_l",{{x:-22,opacity:0.65}},{{x:0,opacity:1,duration:0.28,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_r",{{x:28,opacity:0}},{{x:0,opacity:1,duration:0.32,ease:"expo.out"}},{t + min(0.85, dur * 0.35):.3f});')
+            sc_js.append(f'tl.to("#{sid}_l",{{opacity:0.46,duration:0.28}},{t + min(1.35, dur * 0.55):.3f});')
         elif typ == "phone":
             eyebrow = H.escape(str(s.get("eyebrow") or "WORK MESSAGE").upper())
             raw_head = str(s.get("headline") or "ONE WORD\nREPLY.").upper()
@@ -1541,7 +1610,7 @@ def main() -> None:
     used_px: set[int] = set()
     first_img_path = None
     flux_used = 0
-    max_flux = 18  # Bespoke AI editorial art for hook, overlays, quotes & key beats inside daily free quota
+    max_flux = 45  # Bespoke dark-studio FLUX images FIRST so videos match demo2 mood (zero banana peels / smiling teams!)
     fb_i = 0
 
     for idx, s in enumerate(scenes):
@@ -1549,30 +1618,22 @@ def main() -> None:
             continue
         dst = img_dir / f"scene_{idx:03d}.jpg"
         ok = False
-        prefer_flux = (
-            idx == 0
-            or (s.get("type") in ("hero_overlay", "image_quote") and not s.get("is_broll_cut"))
-            or (s.get("visual_source") == "flux" and not s.get("is_broll_cut") and bool(s.get("image_prompt")))
-        )
-        if prefer_flux and flux_used < max_flux:
-            ok = fetch_cf_image(s.get("image_prompt", title), dst)
+        prompt_txt = str(s.get("image_prompt") or "").strip()
+        if not prompt_txt:
+            anchor_hint = str(s.get("anchor") or s.get("stock_query") or title)
+            prompt_txt = f"Minimalist dark studio still-life scene representing {anchor_hint}, slate-obsidian lighting with subtle cyan rim light, no faces, no text"
+        # Use FLUX first for cohesive studio quality; fall back ONLY to curated dark-filtered Pixabay queries
+        if flux_used < max_flux:
+            ok = fetch_cf_image(prompt_txt, dst)
             if ok:
                 flux_used += 1
         if not ok:
-            sq = str(s.get("stock_query") or _query_from_text(str(s.get("anchor", "")), fb_i))
-            ok = fetch_pixabay_image(sq, dst, used_px)
-        if not ok:
-            # Try two clean fallback dark editorial queries before falling back to FLUX
-            for _ in range(3):
+            for _ in range(4):
                 fq = _FALLBACK_STOCK_QUERIES[fb_i % len(_FALLBACK_STOCK_QUERIES)]
                 fb_i += 1
                 if fetch_pixabay_image(fq, dst, used_px):
                     ok = True
                     break
-        if not ok and flux_used < max_flux:
-            ok = fetch_cf_image(s.get("image_prompt") or f"Dark minimalist editorial shot evoking {s.get('stock_query', title)}", dst)
-            if ok:
-                flux_used += 1
         if ok:
             s["_img"] = dst.name
             if first_img_path is None:

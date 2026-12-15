@@ -128,11 +128,13 @@ jobs:
               print(f"Script source: {source} | {chars} chars | {words} words")
               print(f"  START: {text[:90]!r}")
               print(f"  END:   {text[-90:]!r}")
-              if source == "workflow_input" and (chars >= 850 or text[-1] not in ".?!\"'”’"):
+              if source == "workflow_input" and (chars >= 900 or text[-1] not in ".?!\"'”’"):
                   print(
-                      "::warning::GitHub's single-line 'script' input box often truncates long pasted scripts around ~1000 chars! "
-                      "For full 8-min scripts, paste into scripts/current.txt in the repo and leave the 'script' box empty."
+                      "::error::GitHub's single-line 'script' input box cut off your script (~1023 char limit)! "
+                      "To render your FULL video without wasting minutes, paste your script into scripts/current.txt in the repo, "
+                      "commit it, and leave the 'script' box EMPTY when running the workflow."
                   )
+                  raise SystemExit(1)
           else:
               print("Script source: none (will auto-generate from title)")
           PY
