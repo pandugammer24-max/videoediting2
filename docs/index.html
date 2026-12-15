@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Video Watch Player · Practical Psychology</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Montserrat:wght@900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #111216;
+      --surface: #181A21;
+      --border: #2A303E;
+      --text: #F4F4F2;
+      --muted: #94A3B8;
+      --cyan: #38BDF8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse 60% 45% at 85% 0%, rgba(56,189,248,0.14), transparent 60%),
+        radial-gradient(ellipse 50% 40% at 10% 90%, rgba(56,189,248,0.06), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Inter", system-ui, sans-serif;
+      padding: 28px 20px 64px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      margin-bottom: 24px; flex-wrap: wrap;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 12px;
+      font-family: "Montserrat", sans-serif; font-weight: 900; font-size: 22px; letter-spacing: -0.02em;
+    }
+    .brand-dot {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #0EA5E9, #38BDF8);
+      display: inline-flex; align-items: center; justify-content: center;
+      box-shadow: 0 8px 24px rgba(56,189,248,0.35);
+      color: #0B111A;
+    }
+    .brand span.accent { color: var(--cyan); text-shadow: 0 0 22px rgba(56,189,248,0.55); }
+    .mono { font-family: "JetBrains Mono", monospace; }
+    .repo-pill {
+      padding: 7px 14px; border-radius: 999px; font-size: 12px; color: var(--muted);
+      background: var(--surface); border: 1px solid var(--border); text-decoration: none;
+    }
+    .repo-pill:hover { border-color: var(--cyan); color: var(--text); }
+
+    .player-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 36px 90px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.06);
+      margin-bottom: 34px;
+    }
+    .video-box {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0A0C10;
+    }
+    video {
+      width: 100%; height: 100%; display: block; background: #0A0C10;
+    }
+    .player-empty {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px; text-align: center;
+      color: var(--muted); padding: 24px;
+    }
+    .player-meta {
+      padding: 20px 24px; display: flex; flex-direction: column; gap: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .now-title {
+      font-family: "Montserrat", sans-serif; font-weight: 900; font-size: clamp(20px, 3vw, 28px);
+      line-height: 1.15; letter-spacing: -0.02em;
+    }
+    .now-sub { font-size: 13px; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+      text-decoration: none; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04); color: var(--text); cursor: pointer;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+    }
+    .btn:hover { border-color: var(--cyan); background: rgba(56,189,248,0.1); }
+    .btn.primary {
+      background: linear-gradient(90deg, #0EA5E9, #38BDF8);
+      color: #0B111A; border-color: transparent;
+      box-shadow: 0 8px 24px rgba(56,189,248,0.3);
+    }
+    .btn.primary:hover { filter: brightness(1.06); }
+    .warn-box {
+      display: none; padding: 12px 16px; border-radius: 12px; font-size: 13px;
+      background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.4); color: #FDE68A;
+    }
+    .warn-box.show { display: block; }
+
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .sec-head h2 {
+      font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cyan);
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 18px;
+    }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      overflow: hidden; cursor: pointer; display: flex; flex-direction: column;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .card:hover { border-color: var(--cyan); transform: translateY(-2px); }
+    .card.active { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan), 0 16px 40px rgba(56,189,248,0.16); }
+    .thumb {
+      width: 100%; aspect-ratio: 16 / 9; background: #0D1017; object-fit: cover; display: block;
+    }
+    .thumb-ph {
+      width: 100%; aspect-ratio: 16 / 9; background: linear-gradient(135deg, #161B26, #0D1017);
+      display: flex; align-items: center; justify-content: center; color: var(--cyan); font-size: 28px;
+    }
+    .card-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+    .card-tag { font-size: 11px; color: var(--cyan); letter-spacing: 0.08em; text-transform: uppercase; }
+    .card-title { font-size: 15px; font-weight: 700; line-height: 1.3; color: var(--text); }
+    .card-date { font-size: 12px; color: var(--muted); }
+    .status { font-size: 13px; color: var(--muted); padding: 18px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        </span>
+        <span>WATCH <span class="accent">PLAYER</span></span>
+      </div>
+      <a class="repo-pill mono" id="repoLink" href="https://github.com/pandugammer24-max/videoediting2/releases" target="_blank" rel="noopener">GitHub Releases</a>
+    </header>
+
+    <section class="player-card">
+      <div class="video-box">
+        <video id="player" controls playsinline preload="metadata" hidden></video>
+        <div class="player-empty" id="emptyState">
+          <div style="font-size:15px;color:#F4F4F2;font-weight:700">Loading your latest rendered video…</div>
+          <div style="font-size:13px">Streams directly from GitHub Releases — no zip extraction needed.</div>
+        </div>
+      </div>
+      <div class="player-meta">
+        <div>
+          <div class="now-title" id="nowTitle">Your Videos</div>
+          <div class="now-sub mono" id="nowSub">Pick a release below or open from a GitHub Actions summary link.</div>
+        </div>
+        <div class="warn-box" id="errBox">
+          Your browser could not stream this Release MP4 inline. Use <strong>Download MP4</strong> below to open it directly (no zip!).
+        </div>
+        <div class="actions" id="actions"></div>
+      </div>
+    </section>
+
+    <div class="sec-head">
+      <h2 class="mono">All Rendered Videos</h2>
+      <span class="mono" style="font-size:12px;color:#94A3B8" id="countLabel"></span>
+    </div>
+    <div id="libraryStatus" class="status">Fetching releases from GitHub…</div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <script>
+    (function () {
+      const DEFAULT_OWNER = "pandugammer24-max";
+      const DEFAULT_REPO = "videoediting2";
+      const host = window.location.hostname || "";
+      const pathParts = (window.location.pathname || "").split("/").filter(Boolean);
+      const isGhPages = host.endsWith(".github.io");
+      const OWNER = isGhPages ? host.replace(/\.github\.io$/, "") : DEFAULT_OWNER;
+      const REPO = (isGhPages && pathParts.length > 0) ? pathParts[0] : DEFAULT_REPO;
+
+      const ALLOWED_PREFIXES = [
+        `https://github.com/${OWNER}/${REPO}/releases/download/`,
+        "https://objects.githubusercontent.com/"
+      ];
+      function safeReleaseUrl(u) {
+        if (!u || typeof u !== "string") return "";
+        try {
+          const parsed = new URL(u);
+          if (parsed.protocol !== "https:") return "";
+          const s = parsed.toString();
+          return ALLOWED_PREFIXES.some(p => s.startsWith(p)) ? s : "";
+        } catch {
+          return "";
+        }
+      }
+
+      document.getElementById("repoLink").href = `https://github.com/${OWNER}/${REPO}/releases`;
+
+      const player = document.getElementById("player");
+      const emptyState = document.getElementById("emptyState");
+      const nowTitle = document.getElementById("nowTitle");
+      const nowSub = document.getElementById("nowSub");
+      const actions = document.getElementById("actions");
+      const errBox = document.getElementById("errBox");
+      const grid = document.getElementById("grid");
+      const status = document.getElementById("libraryStatus");
+      const countLabel = document.getElementById("countLabel");
+
+      player.addEventListener("error", () => {
+        if (player.querySelector("source")) errBox.classList.add("show");
+      }, true);
+      player.addEventListener("loadeddata", () => errBox.classList.remove("show"));
+
+      function makeBtn(label, href, primary) {
+        const a = document.createElement("a");
+        a.className = "btn" + (primary ? " primary" : "");
+        a.href = href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = label;
+        return a;
+      }
+
+      let currentTag = "";
+      function playItem(item, updateUrl) {
+        const mp4 = safeReleaseUrl(item.mp4);
+        if (!mp4) return;
+        currentTag = item.tag || "";
+        errBox.classList.remove("show");
+        emptyState.hidden = true;
+        player.hidden = false;
+        const poster = safeReleaseUrl(item.thumb);
+        if (poster) player.setAttribute("poster", poster);
+        else player.removeAttribute("poster");
+        player.innerHTML = "";
+        const source = document.createElement("source");
+        source.src = mp4;
+        source.type = "video/mp4";
+        player.appendChild(source);
+        player.load();
+
+        nowTitle.textContent = item.title || item.tag || "Rendered Video";
+        const metaBits = [];
+        if (item.tag) metaBits.push(item.tag);
+        if (item.sizeMb) metaBits.push(`${item.sizeMb} MB`);
+        if (item.date) metaBits.push(item.date);
+        nowSub.textContent = metaBits.join(" · ") || "Streaming directly from GitHub Release";
+
+        actions.innerHTML = "";
+        actions.appendChild(makeBtn("Download MP4", mp4, true));
+        if (poster) actions.appendChild(makeBtn("Thumbnail", poster, false));
+        const scriptUrl = safeReleaseUrl(item.script);
+        if (scriptUrl) actions.appendChild(makeBtn("Script (.txt)", scriptUrl, false));
+        const shortsUrl = safeReleaseUrl(item.shorts);
+        if (shortsUrl) actions.appendChild(makeBtn("Shorts Guide", shortsUrl, false));
+        if (item.htmlUrl) actions.appendChild(makeBtn("GitHub Release", item.htmlUrl, false));
+
+        for (const el of grid.querySelectorAll(".card")) {
+          el.classList.toggle("active", el.dataset.tag === currentTag);
+        }
+        if (updateUrl && currentTag) {
+          const qs = new URLSearchParams({ tag: currentTag });
+          history.replaceState(null, "", `${window.location.pathname}?${qs.toString()}`);
+        }
+      }
+
+      // Check direct query parameters first (works even with 0 API calls!)
+      const params = new URLSearchParams(window.location.search);
+      const qSrc = safeReleaseUrl(params.get("src") || "");
+      const qTag = params.get("tag") || "";
+      if (qSrc) {
+        playItem({
+          title: params.get("title") || qTag || "Rendered Video",
+          tag: qTag,
+          mp4: qSrc,
+          thumb: params.get("thumb") || "",
+          script: params.get("script") || "",
+          shorts: params.get("shorts") || "",
+          htmlUrl: qTag ? `https://github.com/${OWNER}/${REPO}/releases/tag/${encodeURIComponent(qTag)}` : ""
+        }, false);
+      }
+
+      fetch(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=30`)
+        .then(r => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
+        .then(rels => {
+          const items = [];
+          for (const rel of rels) {
+            const assets = rel.assets || [];
+            const mp4A = assets.find(a => a.name.toLowerCase().endsWith(".mp4"));
+            if (!mp4A) continue;
+            const thumbA = assets.find(a => a.name.toLowerCase().endsWith(".png"));
+            const scriptA = assets.find(a => a.name === "script.txt");
+            const shortsA = assets.find(a => a.name === "shorts.md");
+            items.push({
+              tag: rel.tag_name,
+              title: (rel.name || rel.tag_name).replace(/^Video #\d+:\s*/, ""),
+              date: (rel.published_at || "").slice(0, 10),
+              sizeMb: (mp4A.size / (1024 * 1024)).toFixed(1),
+              mp4: mp4A.browser_download_url,
+              thumb: thumbA ? thumbA.browser_download_url : "",
+              script: scriptA ? scriptA.browser_download_url : "",
+              shorts: shortsA ? shortsA.browser_download_url : "",
+              htmlUrl: rel.html_url
+            });
+          }
+
+          countLabel.textContent = `${items.length} video${items.length === 1 ? "" : "s"}`;
+          if (!items.length) {
+            status.textContent = "No MP4 releases found yet. Run the Generate YouTube Video workflow first!";
+            if (!qSrc) emptyState.firstElementChild.textContent = "No videos yet";
+            return;
+          }
+          status.hidden = true;
+
+          for (const it of items) {
+            const card = document.createElement("div");
+            card.className = "card";
+            card.dataset.tag = it.tag;
+            if (safeReleaseUrl(it.thumb)) {
+              const img = document.createElement("img");
+              img.className = "thumb";
+              img.src = safeReleaseUrl(it.thumb);
+              img.alt = it.title;
+              img.loading = "lazy";
+              card.appendChild(img);
+            } else {
+              const ph = document.createElement("div");
+              ph.className = "thumb-ph";
+              ph.textContent = "▶";
+              card.appendChild(ph);
+            }
+            const body = document.createElement("div");
+            body.className = "card-body";
+            const tTag = document.createElement("div");
+            tTag.className = "card-tag mono";
+            tTag.textContent = `${it.tag} · ${it.sizeMb} MB`;
+            const tTitle = document.createElement("div");
+            tTitle.className = "card-title";
+            tTitle.textContent = it.title;
+            const tDate = document.createElement("div");
+            tDate.className = "card-date mono";
+            tDate.textContent = it.date;
+            body.append(tTag, tTitle, tDate);
+            card.appendChild(body);
+            card.addEventListener("click", () => {
+              playItem(it, true);
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            });
+            grid.appendChild(card);
+          }
+
+          if (!qSrc) {
+            const chosen = (qTag && items.find(x => x.tag === qTag)) || items[0];
+            playItem(chosen, false);
+          } else {
+            for (const el of grid.querySelectorAll(".card")) {
+              el.classList.toggle("active", el.dataset.tag === qTag);
+            }
+          }
+        })
+        .catch(err => {
+          status.textContent = `Could not load release list (${err.message}). If this repo is private, GitHub Pages cannot fetch private Releases — open the Release directly.`;
+          if (!qSrc) {
+            emptyState.firstElementChild.textContent = "Unable to load releases";
+          }
+        });
+    })();
+  </script>
+</body>
+</html>

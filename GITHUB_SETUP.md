@@ -26,6 +26,7 @@ Run complete hone par **Releases** tab (ya Job Summary ke link) mein jao:
 - **`script.txt`** — final cleaned spoken script
 - **`shorts.md`** — 3 ready-to-cut Shorts timestamps & hooks
 
-> **Direct GitHub par video play hogi?**
-> - **Public repo:** Haan — Release page ke andar inline video player aa jata hai.
-> - **Private repo:** GitHub security ki wajah se private page par inline embed nahi chalta, lekin direct `.mp4` asset click karte hi download/browser mein khul jata hai (**bina `.zip` ke**).
+> **Direct browser mein video play karne ke liye (1 dafa setup — free!):**
+> 1. Repo mein **Settings → Pages** kholo.
+> 2. **Source:** `Deploy from a branch` → Branch **`main`**, Folder **`/docs`** → **Save**.
+> 3. Uske baad har run ke summary/release mein **`▶ Watch Online (No Download)`** link se video seedha browser mein stream hogi: `https://pandugammer24-max.github.io/videoediting2/` *(public repos only; private repo ke liye direct `.mp4` download link milta hai bina `.zip` ke).*

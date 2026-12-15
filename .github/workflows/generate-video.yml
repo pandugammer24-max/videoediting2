@@ -312,21 +312,41 @@ jobs:
           PARTS_N: ${{ needs.prepare.outputs.parts_count }}
         run: |
           TAG="video-${RUN_NO}-${SLUG}"
-          RELEASE_DL="https://github.com/${REPO}/releases/download/${TAG}/${MP4_NAME}"
+          BASE_DL="https://github.com/${REPO}/releases/download/${TAG}"
+          RELEASE_DL="${BASE_DL}/${MP4_NAME}"
+          THUMB_URL="${BASE_DL}/thumbnail.png"
+          WATCH_URL=$(TAG="$TAG" BASE_DL="$BASE_DL" REPO="$REPO" MP4_NAME="$MP4_NAME" TITLE="$TITLE" python3 - <<'PY'
+          import os, urllib.parse
+          owner, name = os.environ["REPO"].split("/", 1)
+          base = os.environ["BASE_DL"]
+          mp4 = os.environ["MP4_NAME"]
+          qs = urllib.parse.urlencode({
+              "tag": os.environ["TAG"],
+              "title": os.environ["TITLE"],
+              "src": base + "/" + mp4,
+              "thumb": base + "/thumbnail.png",
+              "script": base + "/script.txt",
+              "shorts": base + "/shorts.md",
+          })
+          print("https://" + owner + ".github.io/" + name + "/?" + qs)
+          PY
+          )
           CHECK=$(cat /tmp/final_check.txt)
 
           {
             echo "## ${TITLE}"
             echo ""
             echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Rendered in:** ${PARTS_N} parallel parts  ·  **Voice:** \`am_michael\`"
+            if [ "$IS_PRIVATE" = "false" ]; then
+              echo "- **▶ Watch Online (No Download):** [Open Watch Player](${WATCH_URL})"
+            fi
             echo "- **Direct MP4 (NO zip):** [${MP4_NAME}](${RELEASE_DL})"
-            echo "- **Thumbnail:** [thumbnail.png](https://github.com/${REPO}/releases/download/${TAG}/thumbnail.png)"
+            echo "- **Thumbnail:** [thumbnail.png](${THUMB_URL})"
             echo ""
             if [ "$IS_PRIVATE" = "false" ]; then
-              THUMB_URL="https://github.com/${REPO}/releases/download/${TAG}/thumbnail.png"
               echo "![Thumbnail](${THUMB_URL})"
               echo ""
-              echo "> *Note:* GitHub Job Summary/Releases block inline \`<video>\` streaming for Release URLs (\`Content-Disposition: attachment\`), so click the **\`${MP4_NAME}\`** link above to download directly (**NO zip!**). Want 1-click browser streaming? I can enable a free **GitHub Pages** watch player page!"
+              echo "> **Tip:** Enable GitHub Pages once (**Settings → Pages → Branch: \`main\` / Folder: \`/docs\` → Save**) so **Watch Online** opens instantly in your browser!"
               echo ""
             else
               echo "> *Private repo:* Click **\`${MP4_NAME}\`** above or in **Assets** below to download directly — no zip extraction needed."
