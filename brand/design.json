@@ -1,0 +1,14 @@
+{
+  "background": "#111216",
+  "text": "#F4F4F2",
+  "accent": "#38BDF8",
+  "accent_2": null,
+  "font_title": "Montserrat Black",
+  "font_body": "Inter SemiBold",
+  "font_mono": "JetBrains Mono",
+  "caption_size": 62,
+  "caption_position": "bottom",
+  "sfx": [],
+  "music": true,
+  "max_hold": 4.5
+}

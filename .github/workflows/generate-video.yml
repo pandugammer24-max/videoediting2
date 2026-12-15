@@ -1,0 +1,148 @@
+name: Generate YouTube Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: "Paste your full script here (leave empty to auto-write from Title)"
+        required: false
+        type: string
+        default: ""
+      title:
+        description: "Video title (optional if you pasted a script)"
+        required: false
+        type: string
+        default: ""
+      channel_name:
+        description: "Channel name shown on Subscribe outro"
+        required: false
+        type: string
+        default: "PRACTICAL PSYCHOLOGY"
+      target_minutes:
+        description: "Only used if script is empty (e.g. 1 for test, 8 for full)"
+        required: false
+        type: choice
+        options: ["1", "5", "8", "10"]
+        default: "8"
+
+permissions:
+  contents: write
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs & secrets
+        env:
+          CF_ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SCRIPT_IN: ${{ inputs.script }}
+          TITLE_IN: ${{ inputs.title }}
+        run: |
+          if [ -z "$CF_ACC" ] || [ -z "$CF_TOK" ]; then
+            echo "::error::Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN in Repository Secrets."
+            exit 1
+          fi
+          if [ -z "$SCRIPT_IN" ] && [ -z "$TITLE_IN" ]; then
+            echo "::error::Please paste a script OR enter a video title."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system deps (FFmpeg, espeak-ng, Chrome libs)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng libsndfile1
+
+      - name: Install Python dependencies (Whisper + Kokoro TTS + Pillow)
+        run: |
+          pip install --upgrade pip -q
+          pip install -q -r requirements-ci.txt
+
+      - name: Install HyperFrames CLI & headless Chrome
+        run: |
+          npm install -g hyperframes@0.8.226
+          hyperframes browser ensure
+
+      - name: Save script input safely to file
+        env:
+          SCRIPT_IN: ${{ inputs.script }}
+        run: |
+          mkdir -p /tmp/vid_in
+          printf '%s' "$SCRIPT_IN" > /tmp/vid_in/script.txt
+
+      - name: Generate Voiceover, Visuals & Render MP4
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TITLE_IN: ${{ inputs.title }}
+          CHANNEL_IN: ${{ inputs.channel_name }}
+          TARGET_MIN: ${{ inputs.target_minutes }}
+        run: |
+          ARGS=(--outdir "videos/run_${{ github.run_number }}" --channel "$CHANNEL_IN" --target-minutes "$TARGET_MIN")
+          if [ -n "$TITLE_IN" ]; then ARGS+=(--title "$TITLE_IN"); fi
+          if [ -s /tmp/vid_in/script.txt ]; then ARGS+=(--script-file /tmp/vid_in/script.txt); fi
+          python tools/auto_video.py "${ARGS[@]}"
+
+      - name: Publish direct MP4 on GitHub Release (NO ZIP!)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NO: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          META="videos/run_${RUN_NO}/meta.json"
+          MP4=$(python -c "import json; print(json.load(open('$META'))['mp4'])")
+          THUMB=$(python -c "import json; print(json.load(open('$META'))['thumbnail'])")
+          TITLE=$(python -c "import json; print(json.load(open('$META'))['title'])")
+          DUR=$(python -c "import json; print(json.load(open('$META'))['duration_sec'])")
+          WC=$(python -c "import json; print(json.load(open('$META'))['words'])")
+          SLUG=$(python -c "import json; print(json.load(open('$META'))['slug'])")
+          CHECK=$(python -c "import json; print(json.load(open('$META'))['final_check'])")
+          TAG="video-${RUN_NO}-${SLUG}"
+          MP4_NAME=$(basename "$MP4")
+          RELEASE_DL="https://github.com/${REPO}/releases/download/${TAG}/${MP4_NAME}"
+
+          {
+            echo "## ${TITLE}"
+            echo ""
+            echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Voice:** \`am_michael\` (Kokoro-82M)"
+            echo "- **Direct MP4 Download (no zip):** [${MP4_NAME}](${RELEASE_DL})"
+            echo ""
+            if [ "$IS_PRIVATE" = "false" ]; then
+              echo "### Preview"
+              echo "<video src=\"${RELEASE_DL}\" controls width=\"720\"></video>"
+              echo ""
+            else
+              echo "> *Private repo note:* Click the direct \`${MP4_NAME}\` link above or under **Assets** below to download/play the MP4 directly — no zip extraction needed."
+              echo ""
+            fi
+            echo "### Audio & Loudness Check"
+            echo "\`\`\`"
+            echo "$CHECK"
+            echo "\`\`\`"
+          } > /tmp/release_notes.md
+
+          gh release create "$TAG" \
+            "$MP4" \
+            "$THUMB" \
+            "videos/run_${RUN_NO}/script.txt" \
+            "videos/run_${RUN_NO}/shorts.md" \
+            --title "Video #${RUN_NO}: ${TITLE}" \
+            --notes-file /tmp/release_notes.md
+
+          cat /tmp/release_notes.md >> "$GITHUB_STEP_SUMMARY"

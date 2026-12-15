@@ -6,7 +6,8 @@ Claude edits the creator's videos in code, in their own style. This file loads a
 If `brand/design.md` doesn't exist, look for a brand the creator already made elsewhere in the project and import it (see `design-system`). Found nothing? Suggest `design-system` before the first edit (and `about-me` first if `brand/about_me/` is empty). If the creator says no, the edit uses the kit's neutral default look.
 
 ## Always
-- Read `brand/design.md` before any visual or edit.
+- Read `brand/about_me/` before strategy, scripts or thumbnails.
+- Brand: read `brand/design.md` before any visual, thumbnail or edit.
 - On-screen text uses the creator's exact script words, never a paraphrase.
 - Never guess. If anything is unclear, ask with option questions (best guess first).
 - New rules the creator locks go into `brand/design.md` with the date.
