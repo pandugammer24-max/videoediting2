@@ -1,0 +1,2 @@
+# Paste your full script below (replacing these lines) for unlimited length — zero truncation!
+# Then go to: Actions -> Generate YouTube Video -> Run workflow (leave 'script' box empty).

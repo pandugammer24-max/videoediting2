@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       script:
-        description: "Paste your full script here (leave empty to auto-write from Title)"
+        description: "SHORT scripts only (<900 chars). For FULL scripts, edit scripts/current.txt in repo & leave this empty!"
         required: false
         type: string
         default: ""
@@ -37,7 +37,7 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     outputs:
       parts_json: ${{ steps.meta.outputs.parts_json }}
       parts_count: ${{ steps.meta.outputs.parts_count }}
@@ -61,8 +61,9 @@ jobs:
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN in Repository Secrets."
             exit 1
           fi
-          if [ -z "$SCRIPT_IN" ] && [ -z "$TITLE_IN" ]; then
-            echo "::error::Please paste a script OR enter a video title."
+          REPO_SCRIPT_CHARS=$(python3 -c "import pathlib; p=pathlib.Path('scripts/current.txt'); print(len(''.join(l for l in p.read_text(encoding='utf8').splitlines() if not l.lstrip().startswith('#')).strip())) if p.exists() else print(0)")
+          if [ -z "$SCRIPT_IN" ] && [ "$REPO_SCRIPT_CHARS" -eq 0 ] && [ -z "$TITLE_IN" ]; then
+            echo "::error::Paste your full script into scripts/current.txt (recommended!), OR pass short script / title in workflow input."
             exit 1
           fi
 
@@ -100,12 +101,41 @@ jobs:
           which google-chrome chromium chromium-browser || true
           echo "hyperframes ready: $(hyperframes --version)"
 
-      - name: Save script input safely to file
+      - name: Save script input safely to file (prefers unlimited scripts/current.txt)
         env:
           SCRIPT_IN: ${{ inputs.script }}
         run: |
           mkdir -p /tmp/vid_in
-          printf '%s' "$SCRIPT_IN" > /tmp/vid_in/script.txt
+          python3 - <<'PY'
+          import os, pathlib
+          inp = os.environ.get("SCRIPT_IN", "").strip()
+          out_p = pathlib.Path("/tmp/vid_in/script.txt")
+          repo_p = pathlib.Path("scripts/current.txt")
+          source = "none"
+          text = ""
+          if inp:
+              text = inp
+              source = "workflow_input"
+          elif repo_p.exists():
+              lines = [ln for ln in repo_p.read_text(encoding="utf8").splitlines() if not ln.lstrip().startswith("#")]
+              text = "\n".join(lines).strip()
+              if text:
+                  source = "scripts/current.txt"
+          if text:
+              out_p.write_text(text, encoding="utf8")
+              words = len(text.split())
+              chars = len(text)
+              print(f"Script source: {source} | {chars} chars | {words} words")
+              print(f"  START: {text[:90]!r}")
+              print(f"  END:   {text[-90:]!r}")
+              if source == "workflow_input" and (chars >= 850 or text[-1] not in ".?!\"'”’"):
+                  print(
+                      "::warning::GitHub's single-line 'script' input box often truncates long pasted scripts around ~1000 chars! "
+                      "For full 8-min scripts, paste into scripts/current.txt in the repo and leave the 'script' box empty."
+                  )
+          else:
+              print("Script source: none (will auto-generate from title)")
+          PY
 
       - name: Prepare voiceover, scenes, visuals & project bundle
         env:

@@ -128,85 +128,325 @@ def _extract_json_block(text: str) -> dict:
     return json.loads(text)
 
 
-def generate_scene_plan(title: str, script_text: str, words: list[dict], duration_sec: float, channel: str) -> dict:
-    """Use Llama 3.3 70B to design bespoke, non-repetitive, v02-quality scenes synced to exact script anchor phrases."""
-    # Aim for ~1 visual beat every 4-6s for short videos, ~6-9s for 8-min videos (fast, dynamic, inside FLUX daily quota!)
-    desired_scenes = max(8, min(65, round(duration_sec / (4.5 if duration_sec < 120 else 7.5))))
-    sample_anchors = []
-    # Provide numbered sentence chunks with exact timestamps so the LLM picks valid verbatim anchors
+def _chunk_script_words(script_text: str, max_words: int = 120) -> list[str]:
+    """Split script into natural sentence-boundary chunks so TTS and LLM planning never truncate long scripts."""
     sentences = [s.strip() for s in re.split(r"(?<=[.?!])\s+", script_text.replace("\n", " ")) if s.strip()]
-    joined_len = len(script_text)
+    if not sentences:
+        return [script_text.strip()] if script_text.strip() else []
+    chunks: list[str] = []
+    cur: list[str] = []
+    cur_wc = 0
+    for sent in sentences:
+        sw = len(sent.split())
+        if sw > max_words:
+            # Split extra-long run-on sentence on clauses or word chunks
+            sub_parts = [p.strip() for p in re.split(r"(?<=[,;:])\s+", sent) if p.strip()]
+            expanded: list[str] = []
+            for sp in sub_parts:
+                sp_words = sp.split()
+                if len(sp_words) > max_words:
+                    for i in range(0, len(sp_words), max_words):
+                        expanded.append(" ".join(sp_words[i:i + max_words]))
+                else:
+                    expanded.append(sp)
+            for ex in expanded:
+                ew = len(ex.split())
+                if cur and cur_wc + ew > max_words:
+                    chunks.append(" ".join(cur))
+                    cur, cur_wc = [ex], ew
+                else:
+                    cur.append(ex)
+                    cur_wc += ew
+            continue
+        if cur and cur_wc + sw > max_words:
+            chunks.append(" ".join(cur))
+            cur, cur_wc = [sent], sw
+        else:
+            cur.append(sent)
+            cur_wc += sw
+    if cur:
+        chunks.append(" ".join(cur))
+    return chunks
+
+
+def _probe_duration(path: pathlib.Path) -> float:
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    return float(out)
+
+
+def synthesize_tts_chunked(script_text: str, audio_dir: pathlib.Path, hf_bin: str) -> tuple[pathlib.Path, pathlib.Path, float]:
+    """Synthesize unlimited-length narration in ~120-word chunks and concat cleanly with FFmpeg."""
+    chunks = _chunk_script_words(script_text, max_words=120)
+    chunk_dir = audio_dir / "chunks"
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+    wav_paths: list[pathlib.Path] = []
+    norm_paths: list[pathlib.Path] = []
+    total_words = len(script_text.split())
+    print(f"TTS chunking: {total_words} words -> {len(chunks)} chunk(s)")
+
+    for i, ch in enumerate(chunks):
+        c_wc = len(ch.split())
+        txt_p = chunk_dir / f"c_{i:03d}.txt"
+        raw_p = chunk_dir / f"c_{i:03d}.wav"
+        norm_p = chunk_dir / f"n_{i:03d}.wav"
+        txt_p.write_text(ch, encoding="utf8")
+
+        min_expected = (c_wc / 280.0) * 60.0 if c_wc >= 10 else 0.0
+        dur = 0.0
+        for attempt in range(2):
+            subprocess.run(
+                [hf_bin, "tts", "--text-file", str(txt_p), "--voice", "am_michael", "--speed", "1.0", "-o", str(raw_p)],
+                check=True,
+            )
+            dur = _probe_duration(raw_p)
+            if dur >= min_expected:
+                break
+            print(f"  ! TTS chunk {i + 1}/{len(chunks)} too short ({dur:.1f}s for {c_wc} words), retrying...")
+        if dur < min_expected:
+            raise RuntimeError(f"TTS chunk {i + 1}/{len(chunks)} truncated: {dur:.1f}s for {c_wc} words (expected >= {min_expected:.1f}s).")
+
+        # Normalize sample rate/channel layout before concat so FFmpeg never mismatches headers
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(raw_p), "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(norm_p)],
+            check=True,
+        )
+        print(f"  TTS chunk {i + 1}/{len(chunks)}: {c_wc} words -> {dur:.1f}s")
+        wav_paths.append(raw_p)
+        norm_paths.append(norm_p)
+
+    raw_wav = audio_dir / "voice_raw.wav"
+    if len(norm_paths) == 1:
+        shutil.copy2(norm_paths[0], raw_wav)
+    else:
+        concat_list = chunk_dir / "concat.txt"
+        lines = []
+        for p in norm_paths:
+            esc = str(p.resolve()).replace("'", "'\\''")
+            lines.append(f"file '{esc}'")
+        concat_list.write_text("\n".join(lines) + "\n", encoding="utf8")
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c:a", "pcm_s16le", str(raw_wav)],
+            check=True,
+        )
+    raw_dur = _probe_duration(raw_wav)
+    mp3 = audio_dir / "voice.mp3"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-b:a", "192k", str(mp3)], check=True)
+    # Remove intermediate chunk WAVs so CI bundle stays small & fast across 6 parallel runners
+    shutil.rmtree(chunk_dir, ignore_errors=True)
+    return raw_wav, mp3, raw_dur
+
+
+_FALLBACK_STOCK_QUERIES = [
+    "dark office night",
+    "empty meeting room",
+    "laptop desk dark",
+    "city skyline night",
+    "rain window night",
+    "coffee cup dark desk",
+    "office hallway night",
+    "silhouette window dusk",
+    "notebook pen dark",
+    "night street bokeh",
+    "minimal dark architecture",
+    "desk lamp night",
+]
+
+_STOP_WORDS = {
+    "the", "and", "but", "for", "with", "that", "this", "from", "your", "you", "they", "them",
+    "have", "has", "had", "was", "were", "are", "is", "not", "into", "about", "when", "what",
+    "who", "why", "how", "will", "would", "could", "should", "just", "only", "more", "most",
+    "like", "than", "then", "there", "their", "some", "even", "still", "back", "over", "after",
+    "before", "because", "while", "where", "being", "been", "very", "also", "much", "many",
+    "every", "same", "each", "both", "such", "does", "didn", "isn", "don", "won", "can", "it",
+    "its", "our", "out", "all", "one", "two", "now", "say", "says", "said", "make", "made",
+}
+
+
+def _query_from_text(text: str, fallback_idx: int) -> str:
+    """Derive a clean concrete Pixabay photo query for B-roll splits."""
+    low = text.lower()
+    mapping = [
+        (("manager", "boss", "review", "promotion", "meeting"), "office meeting dark"),
+        (("email", "inbox", "reply", "slack", "message", "text", "ping"), "smartphone dark night"),
+        (("laptop", "screen", "report", "spreadsheet", "desk"), "laptop desk dark"),
+        (("clock", "hour", "minute", "time", "late", "thursday", "evening", "night"), "dark office night"),
+        (("burnout", "tired", "exhausted", "drained", "stress", "sleep"), "silhouette window dusk"),
+        (("city", "building", "office", "career", "corporate", "company"), "city skyline night"),
+        (("focus", "think", "mind", "brain", "attention", "calm"), "minimal dark architecture"),
+        (("notebook", "write", "journal", "plan", "list", "goal"), "notebook pen dark"),
+        (("commute", "street", "walk", "train", "rain"), "rain window night"),
+        (("coffee", "break", "morning", "start"), "coffee cup dark desk"),
+    ]
+    for keys, q in mapping:
+        if any(re.search(rf"\b{k}\b", low) for k in keys):
+            return q
+    return _FALLBACK_STOCK_QUERIES[fallback_idx % len(_FALLBACK_STOCK_QUERIES)]
+
+
+def generate_scene_plan(title: str, script_text: str, words: list[dict], duration_sec: float, channel: str) -> dict:
+    """Use Llama 3.3 70B in ~300-word sections so even 8-10 min scripts get fast 2.8-3.5s varied scenes with zero truncation."""
+    script_sections = _chunk_script_words(script_text, max_words=300)
+    total_words = max(1, len(script_text.split()))
 
     system = """You are a top YouTube visual director for a dark minimal Psychology & Self-Improvement channel.
 Palette: obsidian charcoal #111216, soft off-white #F4F4F2, electric cyan-blue #38BDF8.
 Style rules (STRICT):
+- PACING: Fast and dynamic! Create a NEW visual every 2.8-3.6 seconds (never let one scene run past 4.5s).
 - NEVER use coding/terminal metaphors, markdown files, programmer icons, or cheesy smiling stock people.
 - Every visual must LITERALLY depict the spoken psychology/workplace concept.
 - Vary scene types constantly; NEVER repeat the same type twice in a row.
 - Available scene types (exact JSON schema):
-  1. {"type":"image","anchor":"verbatim 3-5 words","image_prompt":"DESCRIBE THE SPECIFIC CONCRETE SUBJECT matching this line (e.g. 'closed black laptop resting on a dark desk beside evening window bokeh' or 'translucent glass head silhouette with glowing cyan threads trailing backward') — DO NOT repeat generic style words","stock_query":"2-3 concrete visual words for Pixabay photo"}
+  1. {"type":"image","anchor":"verbatim 3-5 words","visual_source":"stock|flux","image_prompt":"CONCRETE subject only (only needed when flux)","stock_query":"2-3 concrete visual words for Pixabay photo"}
+     - Set "visual_source":"stock" for literal real-world shots (office, meeting room, laptop, desk, skyline, hallway, coffee, notebook, rain window, silhouette).
+     - Set "visual_source":"flux" ONLY for symbolic/abstract psychology imagery (max 2-3 per section).
+     - NEVER describe computer screens with text or numbers, calendars, clocks with words or days, signs, readable papers, or floating circles/rings!
   2. {"type":"punch","anchor":"verbatim 3-5 words","line1":"2-3 SHORT CAPS","line2":"1-3 SHORT CAPS","accent":"ONE WORD FROM line1/line2"}
-  3. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"2-3 WORDS TO CROSS OUT"}
+  3. {"type":"strike","anchor":"verbatim 3-5 words","label":"IT ISN'T","wrong":"1-2 NATURAL WORDS"}
   4. {"type":"journal","anchor":"verbatim 3-5 words","journal":"Exact Real Journal Name","title":"Exact Real Paper Title","highlight":"2-3 word phrase from title","author":"Researcher Name","affiliation":"University","year":"YYYY"}
   5. {"type":"cards3","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","items":[{"icon":"chat|video|doc|clock|bell_off|shield|pen|check|bolt|brain|heart|target","title":"2-3 words","sub":"3-5 words"},{"icon":"...","title":"...","sub":"..."},{"icon":"...","title":"...","sub":"..."}]}
   6. {"type":"compare2","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","bad_label":"OLD WAY","bad_quote":"Short quote","bad_note":"Short consequence","good_label":"BETTER WAY","good_quote":"Short quote","good_note":"Short benefit"}
-  7. {"type":"phone","anchor":"verbatim 3-5 words","time":"8:00","app":"Slack · Work","sender":"Team","message":"Short realistic notification text","dnd_text":"Do Not Disturb · ON"}
+  7. {"type":"phone","anchor":"verbatim 3-5 words","eyebrow":"SHORT 2-WORD CONTEXT","headline":"2-3 SHORT CAPS","accent":"ONE WORD FROM HEADLINE","date_label":"Day or Time Context","time":"4:41","app":"Slack · Work","sender":"Sender","message":"Exact short message from script","show_toggle":false,"toggle_label":"","dnd_text":""}
+     - Only set "show_toggle":true when the script is actually about muting/silencing notifications or setting after-hours Do Not Disturb.
   8. {"type":"bars","anchor":"verbatim 3-5 words","heading":"SHORT HEADING","left_label":"Focused Energy","left_pct":58,"right_label":"Drained / Distracted","right_pct":42}
   9. {"type":"outro","anchor":"final CTA words","tagline":"Sharp weekly guides for focused professionals.","save_text":"Save for tonight"}
 
 - NEVER repeat the same punch headline twice in one video.
+- In "strike", "wrong" must be a natural English phrase like "LAZINESS", "WEAKNESS", or "OFFICE POLITICS" (never clunky words).
 - Only use "journal" if the script actually names a real researcher/study; otherwise use "image" or "cards3".
-- Always make the FIRST scene "image" (anchor = first 4 words of the script).
-- Always make the LAST scene "outro".
-- Include 1 "thumbnail" object: {"kicker":"2 WORDS","line1":"1-2 WORDS","accent_word":"1 WORD","image_prompt":"DESCRIBE ONE SPECIFIC glowing focal object (e.g. 'low glowing battery icon floating on right side of dark desk'), zero text"}.
-- Include "shorts": array of 3 objects [{"hook":"1-line hook","start_quote":"verbatim start","end_quote":"verbatim end"}].
-- Every "anchor" MUST be copied verbatim from the script in chronological order.
+- Every "anchor" MUST be copied verbatim from the provided section in chronological order.
 - Return STRICT valid JSON only. No markdown commentary."""
 
-    user = (
-        f"TITLE: {title}\n"
-        f"DURATION: {duration_sec:.1f}s (aim for ~{desired_scenes} scenes total)\n"
-        f"CHANNEL: {channel}\n\n"
-        f"SCRIPT (use exact verbatim anchors in chronological order):\n{script_text[:12000]}\n\n"
-        'Return JSON: {"thumbnail":{...},"shorts":[...],"scenes":[...]}'
-    )
-    try:
-        raw = cf_chat([{"role": "system", "content": system}, {"role": "user", "content": user}], max_tokens=4000, temperature=0.45)
-        plan = _extract_json_block(raw)
-        if not isinstance(plan.get("scenes"), list) or len(plan["scenes"]) < 3:
-            raise ValueError("Too few scenes returned")
-        return plan
-    except Exception as ex:
-        print(f"! LLM scene-plan fallback ({ex}) — building clean automatic plan")
-        return _fallback_scene_plan(title, script_text, desired_scenes, channel)
+    all_scenes: list[dict] = []
+    thumbnail: dict | None = None
+    shorts: list[dict] = []
+    used_punches: list[str] = []
+    prev_type = ""
+
+    for si, sec_text in enumerate(script_sections):
+        sec_wc = max(1, len(sec_text.split()))
+        sec_dur = max(10.0, duration_sec * (sec_wc / total_words))
+        sec_desired = max(4, round(sec_dur / 3.2))
+        is_first = si == 0
+        is_last = si == len(script_sections) - 1
+
+        extras = []
+        if is_first:
+            extras.append('Start scenes[0] with type "image" (anchor = first 4 words of this section).')
+            extras.append('Include "thumbnail": {"kicker":"2 WORDS","line1":"1-2 WORDS","accent_word":"1 WORD","image_prompt":"ONE specific glowing focal object on dark background, zero text, zero circles"}.')
+            extras.append('Include "shorts": array of 3 objects [{"hook":"1-line hook","start_quote":"verbatim start","end_quote":"verbatim end"}] if possible.')
+        else:
+            extras.append(f'Do NOT repeat previous scene type "{prev_type}" as the first scene.')
+        if is_last:
+            extras.append('Make the LAST scene type "outro".')
+        else:
+            extras.append('Do NOT include an "outro" scene in this middle section.')
+        if used_punches:
+            extras.append(f'Do NOT reuse these punch headlines: {", ".join(used_punches[-10:])}.')
+
+        user = (
+            f"TITLE: {title}\n"
+            f"SECTION {si + 1}/{len(script_sections)} (~{sec_dur:.1f}s -> create ~{sec_desired} crisp scenes, 1 every ~3.2s!)\n"
+            f"CHANNEL: {channel}\n"
+            f"EXTRA RULES: {' '.join(extras)}\n\n"
+            f"SECTION SCRIPT (exact verbatim anchors in chronological order):\n{sec_text}\n\n"
+            'Return JSON: {"scenes":[...]' + (',"thumbnail":{...},"shorts":[...]' if is_first else '') + '}'
+        )
+        try:
+            raw = cf_chat([{"role": "system", "content": system}, {"role": "user", "content": user}], max_tokens=4000, temperature=0.45)
+            part = _extract_json_block(raw)
+            sec_scenes = part.get("scenes")
+            if not isinstance(sec_scenes, list) or len(sec_scenes) < 2:
+                raise ValueError(f"Too few scenes ({len(sec_scenes) if isinstance(sec_scenes, list) else 0})")
+            if is_first and isinstance(part.get("thumbnail"), dict):
+                thumbnail = part["thumbnail"]
+            if is_first and isinstance(part.get("shorts"), list):
+                shorts = part["shorts"]
+        except Exception as ex:
+            print(f"! LLM scene-plan section {si + 1}/{len(script_sections)} fallback ({ex})")
+            fb = _fallback_scene_plan(title, sec_text, sec_desired, channel, include_outro=is_last)
+            sec_scenes = fb["scenes"]
+            if is_first and not thumbnail:
+                thumbnail = fb["thumbnail"]
+
+        for sc in sec_scenes:
+            if not isinstance(sc, dict) or not sc.get("type"):
+                continue
+            if not is_last and sc["type"] == "outro":
+                continue
+            if sc["type"] == "punch":
+                p_txt = f"{sc.get('line1', '')} {sc.get('line2', '')}".strip().upper()
+                if p_txt in used_punches:
+                    sc = {
+                        "type": "image",
+                        "anchor": sc.get("anchor", ""),
+                        "visual_source": "stock",
+                        "stock_query": _query_from_text(str(sc.get("anchor", "")), len(all_scenes)),
+                    }
+                else:
+                    used_punches.append(p_txt)
+            # Prevent accidental consecutive duplicate types right at section boundaries
+            if all_scenes and all_scenes[-1].get("type") == sc["type"] and sc["type"] != "image":
+                continue
+            all_scenes.append(sc)
+            prev_type = sc["type"]
+
+    if not all_scenes:
+        return _fallback_scene_plan(title, script_text, max(6, round(duration_sec / 3.2)), channel, include_outro=True)
+    if all_scenes[0].get("type") != "image":
+        first_anchor = " ".join(script_text.split()[:4])
+        all_scenes.insert(0, {
+            "type": "image",
+            "anchor": first_anchor,
+            "visual_source": "flux",
+            "image_prompt": f"Moody minimalist dark obsidian editorial photograph representing {title}, subtle cyan rim lighting, zero text",
+            "stock_query": _query_from_text(title, 0),
+        })
+    if all_scenes[-1].get("type") != "outro":
+        tail_anchor = " ".join(script_text.split()[-4:])
+        all_scenes.append({
+            "type": "outro",
+            "anchor": tail_anchor,
+            "tagline": "Sharp weekly guides for focused professionals.",
+            "save_text": "Save for tonight",
+        })
+    if not thumbnail:
+        thumbnail = {
+            "kicker": "MINDSET SHIFT",
+            "line1": "STOP",
+            "accent_word": "THIS.",
+            "image_prompt": f"Minimal glowing focal object symbolizing {title} on pure #111216 dark background, subtle #38BDF8 cyan rim light, zero text",
+        }
+    return {"thumbnail": thumbnail, "shorts": shorts, "scenes": all_scenes}
 
 
-def _fallback_scene_plan(title: str, script_text: str, n: int, channel: str) -> dict:
+def _fallback_scene_plan(title: str, script_text: str, n: int, channel: str, include_outro: bool = True) -> dict:
     toks = script_text.split()
-    step = max(8, len(toks) // max(4, n))
+    step = max(6, len(toks) // max(3, n))
     scenes = []
-    for i in range(0, len(toks), step):
+    for idx_i, i in enumerate(range(0, len(toks), step)):
         anchor = " ".join(toks[i:i + 4])
-        if i == 0:
+        snippet = " ".join(toks[i:i + 12])
+        if idx_i == 0:
             scenes.append({
                 "type": "image",
                 "anchor": anchor,
+                "visual_source": "flux",
                 "image_prompt": f"Moody minimalist dark obsidian desk scene evoking {title}, subtle #38BDF8 cyan rim light, zero text, zero faces",
-                "stock_query": "dark desk night",
+                "stock_query": _query_from_text(snippet or title, idx_i),
             })
-        elif i + step >= len(toks):
+        elif include_outro and i + step >= len(toks):
             scenes.append({"type": "outro", "anchor": anchor, "tagline": "Sharp weekly guides for focused professionals.", "save_text": "Save for tonight"})
-        elif (i // step) % 3 == 1:
-            words_chunk = " ".join(toks[i:i + 3]).upper()
-            scenes.append({"type": "punch", "anchor": anchor, "line1": "READ THAT", "line2": words_chunk[:18], "accent": words_chunk.split()[-1][:14] if words_chunk.split() else "AGAIN"})
         else:
             scenes.append({
                 "type": "image",
                 "anchor": anchor,
-                "image_prompt": f"Sleek dark minimalist editorial photography for psychology concept: {' '.join(toks[i:i+10])}, #111216 obsidian shadows, #38BDF8 subtle cyan light, zero text",
-                "stock_query": "minimalist dark room night",
+                "visual_source": "stock",
+                "stock_query": _query_from_text(snippet, idx_i),
             })
-    if scenes[-1]["type"] != "outro":
+    if include_outro and (not scenes or scenes[-1]["type"] != "outro"):
         scenes.append({"type": "outro", "anchor": " ".join(toks[-4:]), "tagline": "Sharp weekly guides for focused professionals.", "save_text": "Save for tonight"})
     return {
         "thumbnail": {
@@ -220,7 +460,10 @@ def _fallback_scene_plan(title: str, script_text: str, n: int, channel: str) -> 
     }
 
 
-def _crop_16x9(src_bytes: bytes, dst: pathlib.Path, size: tuple[int, int] = (1920, 1080), darken: float = 0.88) -> None:
+def _crop_16x9(
+    src_bytes: bytes, dst: pathlib.Path, size: tuple[int, int] = (1920, 1080),
+    darken: float = 0.88, desaturate: float = 1.0,
+) -> None:
     from io import BytesIO
     im = Image.open(BytesIO(src_bytes)).convert("RGB")
     tw, th = size
@@ -236,8 +479,10 @@ def _crop_16x9(src_bytes: bytes, dst: pathlib.Path, size: tuple[int, int] = (192
         top = (sh - nh) // 2
         im = im.crop((0, top, sw, top + nh))
     im = im.resize((tw, th), Image.Resampling.LANCZOS)
+    if desaturate < 0.99:
+        im = ImageEnhance.Color(im).enhance(desaturate)
     im = ImageEnhance.Brightness(im).enhance(darken)
-    im = ImageEnhance.Contrast(im).enhance(1.06)
+    im = ImageEnhance.Contrast(im).enhance(1.09)
     im.save(dst, quality=92)
 
 
@@ -248,21 +493,30 @@ def fetch_cf_image(prompt: str, dst: pathlib.Path, size: tuple[int, int] = (1920
         return False
     url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
     full_prompt = (
-        f"{prompt}. Cinematic dark minimalist photography, well-lit subject with soft cyan-blue (#38BDF8) rim highlight, "
-        "deep obsidian charcoal (#111216) shadows, sharp editorial composition, ultra-clean lower third, no text, no watermark, no logos."
+        f"{prompt}. Cinematic dark minimalist editorial photography, well-lit subject with soft cyan-blue (#38BDF8) rim highlight, "
+        "deep obsidian charcoal (#111216) shadows, clean lower third, "
+        "no text, no letters, no numbers, no readable screens, no clocks with words, no calendars, no signs, "
+        "no floating circles or rings, no watermark, no logos."
     )
-    body = json.dumps({"prompt": full_prompt, "steps": 6}).encode("utf8")
+    body = json.dumps({"prompt": full_prompt, "steps": 4}).encode("utf8")
     req = urllib.request.Request(url, data=body, headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             res = json.loads(r.read().decode("utf8"))
         b64 = res.get("result", {}).get("image")
         if b64:
-            _crop_16x9(base64.b64decode(b64), dst, size=size, darken=0.92)
+            _crop_16x9(base64.b64decode(b64), dst, size=size, darken=0.90)
             return True
     except Exception as ex:
         print(f"  ! CF FLUX failed ({ex})")
     return False
+
+
+_BAD_PIXABAY_TAGS = (
+    "cartoon", "illustration", "vector", "drawing", "clipart", "whiteboard", "icon",
+    "smile", "smiling", "happy", "cheerful", "thumbs up", "emoji", "logo", "banner",
+    "watermark", "meme", "comic", "anime",
+)
 
 
 def fetch_pixabay_image(query: str, dst: pathlib.Path, used_ids: set[int], size: tuple[int, int] = (1920, 1080)) -> bool:
@@ -272,7 +526,7 @@ def fetch_pixabay_image(query: str, dst: pathlib.Path, used_ids: set[int], size:
     q = urllib.parse.urlencode({
         "key": key, "q": query[:80], "image_type": "photo",
         "orientation": "horizontal", "safesearch": "true",
-        "min_width": 1280, "per_page": 10,
+        "min_width": 1280, "per_page": 20,
     })
     try:
         req = urllib.request.Request(f"https://pixabay.com/api/?{q}", headers={"User-Agent": "Mozilla/5.0"})
@@ -282,15 +536,18 @@ def fetch_pixabay_image(query: str, dst: pathlib.Path, used_ids: set[int], size:
             hid = hit.get("id")
             if hid in used_ids:
                 continue
+            tags = str(hit.get("tags", "")).lower()
+            if any(bad in tags for bad in _BAD_PIXABAY_TAGS):
+                continue
             img_url = hit.get("largeImageURL") or hit.get("webformatURL")
             if not img_url:
                 continue
             with urllib.request.urlopen(urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"}), timeout=25) as ir:
-                _crop_16x9(ir.read(), dst, size=size, darken=0.72)
+                _crop_16x9(ir.read(), dst, size=size, darken=0.66, desaturate=0.78)
             used_ids.add(hid)
             return True
     except Exception as ex:
-        print(f"  ! Pixabay fallback failed ({ex})")
+        print(f"  ! Pixabay fetch failed ({ex})")
     return False
 
 
@@ -411,13 +668,15 @@ def norm(w: str) -> str:
     return re.sub(r"[^a-z0-9]", "", w.lower())
 
 
-def resolve_scene_times(scenes: list[dict], words: list[dict], end_sec: float) -> list[dict]:
+def resolve_scene_times(scenes: list[dict], words: list[dict], end_sec: float, max_hold: float = 4.5) -> list[dict]:
     toks = [norm(w["w"]) for w in words]
     pos = 0
-    resolved = []
+    resolved: list[dict] = []
+    matched_idxs: list[int] = []
+
     for idx, sc in enumerate(scenes):
         if idx == 0:
-            t_start = 0.0
+            t_start: float | None = 0.0
         else:
             anchor = str(sc.get("anchor", ""))
             want = [norm(x) for x in anchor.split() if norm(x)]
@@ -429,32 +688,126 @@ def resolve_scene_times(scenes: list[dict], words: list[dict], end_sec: float) -
                     for j in range(i, min(i + 8, len(toks))):
                         got += toks[j]
                         if got == target or (len(target) >= 8 and got.startswith(target)):
-                            found = i; break
+                            found = i
+                            break
                         if not target.startswith(got):
                             break
                     if found is not None:
                         break
+                # Bigram fallback inside forward window if exact 4-word anchor drifted
+                if found is None and len(want) >= 2:
+                    bi = want[0] + want[1]
+                    for i in range(pos, min(len(toks), pos + 80)):
+                        if i + 1 < len(toks) and toks[i] + toks[i + 1] == bi:
+                            found = i
+                            break
             if found is not None:
                 t_start = words[found]["s"]
                 pos = found + 1
             else:
-                # Even chronological fallback
-                frac = idx / max(1, len(scenes))
-                t_start = round(frac * end_sec, 2)
+                t_start = None
         item = dict(sc)
-        item["t"] = round(max(0.0, t_start), 3)
+        item["t"] = round(max(0.0, t_start), 3) if t_start is not None else None
         resolved.append(item)
+        if t_start is not None:
+            matched_idxs.append(idx)
 
-    # Ensure strictly increasing with minimum 1.4s duration
+    # Interpolate any unmatched anchors smoothly between anchored neighbors (no wild jumps!)
+    if not matched_idxs:
+        matched_idxs = [0]
+        resolved[0]["t"] = 0.0
+    for i, sc in enumerate(resolved):
+        if sc["t"] is not None:
+            continue
+        prev_i = max([m for m in matched_idxs if m < i], default=None)
+        next_i = min([m for m in matched_idxs if m > i], default=None)
+        t0 = resolved[prev_i]["t"] if prev_i is not None else 0.0
+        i0 = prev_i if prev_i is not None else -1
+        t1 = resolved[next_i]["t"] if next_i is not None else max(0.0, end_sec - 3.8)
+        i1 = next_i if next_i is not None else len(resolved)
+        frac = (i - i0) / max(1, i1 - i0)
+        sc["t"] = round(t0 + frac * max(0.0, t1 - t0), 3)
+
+    # Strictly increasing with >= 1.5s minimum spacing
     for i in range(1, len(resolved)):
-        if resolved[i]["t"] < resolved[i - 1]["t"] + 1.4:
-            resolved[i]["t"] = round(resolved[i - 1]["t"] + 1.4, 3)
-    # Clamp tail cleanly
-    if resolved and resolved[-1]["t"] > end_sec - 2.0:
-        resolved[-1]["t"] = round(max(0.0, end_sec - 4.0), 3)
+        if resolved[i]["t"] < resolved[i - 1]["t"] + 1.5:
+            resolved[i]["t"] = round(resolved[i - 1]["t"] + 1.5, 3)
+
+    # Drop or clamp overflow scenes near tail so outro sits cleanly at the last 3.6-4.2s
+    if len(resolved) >= 2 and resolved[-1].get("type") == "outro":
+        outro = resolved.pop()
+        outro_t = round(max(0.0, end_sec - 4.0), 3)
+        resolved = [sc for sc in resolved if sc["t"] <= outro_t - 1.5]
+        outro["t"] = outro_t
+        resolved.append(outro)
+    elif resolved and resolved[-1]["t"] > end_sec - 1.8:
+        resolved[-1]["t"] = round(max(0.0, end_sec - 3.8), 3)
+
     for i, sc in enumerate(resolved):
         sc["e"] = round(resolved[i + 1]["t"] if i + 1 < len(resolved) else end_sec, 3)
-    return resolved
+
+    # HARD MAX_HOLD ENFORCER: split ANY scene longer than max_hold (4.5s) into fresh dark stock B-roll cuts!
+    final_scenes: list[dict] = []
+    broll_counter = 0
+    for sc in resolved:
+        t0, t1 = sc["t"], sc["e"]
+        dur = t1 - t0
+        if dur <= max_hold:
+            final_scenes.append(sc)
+            continue
+        if sc.get("type") == "outro":
+            # Keep outro punchy at the very end; fill leading gap with fresh dark B-roll
+            o_start = round(max(t0, t1 - 4.0), 3)
+            lead_dur = o_start - t0
+            n_lead = max(1, math.ceil(lead_dur / max_hold))
+            step_d = lead_dur / n_lead
+            for j in range(n_lead):
+                st = round(t0 + j * step_d, 3)
+                se = round(o_start if j == n_lead - 1 else t0 + (j + 1) * step_d, 3)
+                span_txt = " ".join(w["w"] for w in words if st <= w["s"] < se)
+                final_scenes.append({
+                    "type": "image",
+                    "t": st,
+                    "e": se,
+                    "visual_source": "stock",
+                    "stock_query": _query_from_text(span_txt, broll_counter),
+                    "is_broll_cut": True,
+                })
+                broll_counter += 1
+            outro_c = dict(sc)
+            outro_c["t"] = o_start
+            outro_c["e"] = t1
+            final_scenes.append(outro_c)
+            continue
+
+        n_sub = math.ceil(dur / max_hold)
+        step_d = dur / n_sub
+        first_c = dict(sc)
+        first_c["t"] = round(t0, 3)
+        first_c["e"] = round(t0 + step_d, 3)
+        final_scenes.append(first_c)
+        for j in range(1, n_sub):
+            st = round(t0 + j * step_d, 3)
+            se = round(t1 if j == n_sub - 1 else t0 + (j + 1) * step_d, 3)
+            span_txt = " ".join(w["w"] for w in words if st <= w["s"] < se)
+            final_scenes.append({
+                "type": "image",
+                "t": st,
+                "e": se,
+                "visual_source": "stock",
+                "stock_query": _query_from_text(span_txt or str(sc.get("stock_query", "")), broll_counter),
+                "is_broll_cut": True,
+            })
+            broll_counter += 1
+
+    holds = [round(s["e"] - s["t"], 2) for s in final_scenes]
+    if holds:
+        print(
+            f"Scene pacing locked: {len(final_scenes)} scenes | "
+            f"avg {sum(holds) / len(holds):.2f}s | max {max(holds):.2f}s (limit {max_hold:.1f}s) | "
+            f"broll splits: {broll_counter}"
+        )
+    return final_scenes
 
 
 def build_hyperframes_project(
@@ -552,16 +905,25 @@ def build_hyperframes_project(
         t, e = s["t"], s["e"]
         dur = max(0.6, e - t)
         typ = s.get("type", "image")
-        sc_js.append(f'tl.set("#{sid}",{{opacity:0}},0);tl.fromTo("#{sid}",{{opacity:0}},{{opacity:1,duration:0.22,ease:"power2.out"}},{t:.3f});')
+        sc_js.append(f'tl.set("#{sid}",{{opacity:0}},0);tl.fromTo("#{sid}",{{opacity:0}},{{opacity:1,duration:0.16,ease:"power2.out"}},{t:.3f});')
         if k + 1 < len(scenes):
-            sc_js.append(f'tl.to("#{sid}",{{opacity:0,duration:0.15,ease:"power1.in"}},{max(t + 0.25, e - 0.14):.3f});')
+            sc_js.append(f'tl.to("#{sid}",{{opacity:0,duration:0.12,ease:"power1.in"}},{max(t + 0.18, e - 0.11):.3f});')
 
         if typ == "image" and s.get("_img"):
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><img class="fullimg" id="{sid}_i" src="assets/img/{s["_img"]}" alt=""/>'
                 f'<div class="vignette"></div></div>'
             )
-            sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0}},{{scale:1.07,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            # Alternating subtle Ken Burns zoom/pan for crisp kinetic energy on every cut
+            kb = k % 4
+            if kb == 0:
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.0,x:0}},{{scale:1.08,x:0,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            elif kb == 1:
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.09,x:-18}},{{scale:1.02,x:14,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            elif kb == 2:
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.02,x:16}},{{scale:1.09,x:-14,duration:{dur:.2f},ease:"none"}},{t:.3f});')
+            else:
+                sc_js.append(f'tl.fromTo("#{sid}_i",{{scale:1.08,y:-10}},{{scale:1.01,y:8,duration:{dur:.2f},ease:"none"}},{t:.3f});')
         elif typ == "punch":
             l1 = H.escape(str(s.get("line1", "")).upper())
             l2 = H.escape(str(s.get("line2", "")).upper())
@@ -620,7 +982,11 @@ def build_hyperframes_project(
                 f'<div class="step3-row">{"".join(cards_h)}</div></div></div>'
             )
             for ci in range(len(items)):
-                sc_js.append(f'tl.fromTo("#{sid}_c{ci}",{{y:34,opacity:0}},{{y:0,opacity:1,duration:0.34,ease:"expo.out"}},{t + 0.08 + ci * min(0.65, dur / 5):.3f});')
+                if ci == 0:
+                    sc_js.append(f'tl.fromTo("#{sid}_c0",{{y:18,opacity:0.45}},{{y:0,opacity:1,duration:0.22,ease:"expo.out"}},{t:.3f});')
+                else:
+                    delay = min(0.28 * ci, max(0.18, dur * 0.18 * ci))
+                    sc_js.append(f'tl.fromTo("#{sid}_c{ci}",{{y:28,opacity:0}},{{y:0,opacity:1,duration:0.28,ease:"expo.out"}},{t + delay:.3f});')
         elif typ == "compare2":
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="em-stage">'
@@ -638,23 +1004,40 @@ def build_hyperframes_project(
             sc_js.append(f'tl.fromTo("#{sid}_r",{{x:36,opacity:0}},{{x:0,opacity:1,duration:0.38,ease:"expo.out"}},{t + min(1.2, dur * 0.4):.3f});')
             sc_js.append(f'tl.to("#{sid}_l",{{opacity:0.46,duration:0.3}},{t + min(1.7, dur * 0.55):.3f});')
         elif typ == "phone":
+            eyebrow = H.escape(str(s.get("eyebrow") or "WORK MESSAGE").upper())
+            raw_head = str(s.get("headline") or "ONE WORD\nREPLY.").upper()
+            raw_acc = str(s.get("accent") or "").upper()
+            head_html = H.escape(raw_head).replace("\\N", "<br/>").replace("\n", "<br/>")
+            if raw_acc and raw_acc in head_html:
+                head_html = head_html.replace(raw_acc, f'<span class="cyan-glow">{raw_acc}</span>', 1)
+            date_lbl = H.escape(str(s.get("date_label") or ""))
+            show_toggle = bool(s.get("show_toggle", False))
+            toggle_lbl = H.escape(str(s.get("toggle_label") or "Work Notifications"))
+            dnd_txt = H.escape(str(s.get("dnd_text") or "Do Not Disturb · ON"))
+            toggle_block = (
+                f'<div class="ph-toggle"><div class="tg-pill" id="{sid}_tgp"><i class="tg-knob" id="{sid}_tgk"></i></div>'
+                f'<div style="font-size:19px;font-weight:700;color:#F4F4F2">{toggle_lbl}</div></div>'
+                if show_toggle else ""
+            )
+            dnd_block = f'<div class="ph-dnd" id="{sid}_dnd">{dnd_txt}</div>' if show_toggle else ""
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><div class="bg-base"></div><div class="ph-stage">'
-                f'<div class="ph-copy"><div class="ph-step mono">EVENING BOUNDARY</div>'
-                f'<div class="ph-h">SILENCE<br/>AFTER <span class="cyan-glow">HOURS.</span></div>'
-                f'<div class="ph-toggle"><div class="tg-pill" id="{sid}_tgp"><i class="tg-knob" id="{sid}_tgk"></i></div>'
-                f'<div style="font-size:19px;font-weight:700;color:#F4F4F2">Work Notifications</div></div></div>'
+                f'<div class="ph-copy"><div class="ph-step mono">{eyebrow}</div>'
+                f'<div class="ph-h">{head_html}</div>'
+                f'{toggle_block}</div>'
                 f'<div class="iphone" id="{sid}_ph"><div class="iphone-scr"><div class="notch"></div>'
-                f'<div class="ph-date">Evening</div><div class="ph-clock">{H.escape(str(s.get("time", "8:00")))}</div>'
+                f'<div class="ph-date">{date_lbl}</div><div class="ph-clock">{H.escape(str(s.get("time", "4:41")))}</div>'
                 f'<div class="ph-notif" id="{sid}_nt"><div class="ph-n-hd"><span class="ph-n-app"><i class="ph-n-dot"></i>{H.escape(str(s.get("app", "Work")))}</span><span>now</span></div>'
-                f'<div class="ph-n-title">{H.escape(str(s.get("sender", "Team")))}</div>'
+                f'<div class="ph-n-title">{H.escape(str(s.get("sender", "Manager")))}</div>'
                 f'<div class="ph-n-body">{H.escape(str(s.get("message", "")))}</div></div>'
-                f'<div class="ph-dnd" id="{sid}_dnd">{H.escape(str(s.get("dnd_text", "Do Not Disturb · ON")))}</div>'
+                f'{dnd_block}'
                 f'</div></div></div></div>'
             )
-            sc_js.append(f'tl.fromTo("#{sid}_ph",{{y:46,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out"}},{t + 0.05:.3f});')
-            sc_js.append(f'gsap.set(["#{sid}_nt","#{sid}_dnd"],{{opacity:0}});tl.fromTo("#{sid}_nt",{{y:-40,opacity:0}},{{y:0,opacity:1,duration:0.35,ease:"back.out(1.7)"}},{t + 0.55:.3f});')
-            sc_js.append(f'tl.to("#{sid}_tgk",{{x:32,duration:0.25,ease:"power2.out"}},{t + min(2.0, dur * 0.58):.3f});tl.to("#{sid}_tgp",{{backgroundColor:"#38BDF8",duration:0.25}},{t + min(2.0, dur * 0.58):.3f});tl.fromTo("#{sid}_dnd",{{y:16,opacity:0}},{{y:0,opacity:1,duration:0.3}},{t + min(2.0, dur * 0.58):.3f});')
+            sc_js.append(f'tl.fromTo("#{sid}_ph",{{y:32,opacity:0.4}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t:.3f});')
+            sc_js.append(f'gsap.set("#{sid}_nt",{{opacity:0}});tl.fromTo("#{sid}_nt",{{y:-28,opacity:0}},{{y:0,opacity:1,duration:0.32,ease:"back.out(1.7)"}},{t + 0.35:.3f});')
+            if show_toggle:
+                tg_at = t + min(1.6, dur * 0.55)
+                sc_js.append(f'gsap.set("#{sid}_dnd",{{opacity:0}});tl.to("#{sid}_tgk",{{x:32,duration:0.25,ease:"power2.out"}},{tg_at:.3f});tl.to("#{sid}_tgp",{{backgroundColor:"#38BDF8",duration:0.25}},{tg_at:.3f});tl.fromTo("#{sid}_dnd",{{y:14,opacity:0}},{{y:0,opacity:1,duration:0.28}},{tg_at:.3f});')
         elif typ == "bars":
             lp = max(10, min(90, int(s.get("left_pct", 55))))
             rp = 100 - lp
@@ -869,24 +1252,25 @@ def main() -> None:
         script_text = generate_script_from_title(title, args.target_minutes)
 
     wc = len(script_text.split())
+    script_chars = len(script_text)
     est_min = round(wc / 180.0, 1)
-    print(f"Script ready: {wc} words (~{est_min} min at 180 WPM)")
+    print(f"Script ready: {script_chars} chars | {wc} words (~{est_min} min at 180 WPM)")
     (out / "script.txt").write_text(script_text, encoding="utf8")
 
     if args.dry_run:
         fake_words = [{"w": w, "s": round(i * 0.33, 2), "e": round((i + 1) * 0.33, 2)} for i, w in enumerate(script_text.split())]
-        plan = generate_scene_plan(title, script_text, fake_words, max(30.0, wc * 0.33), args.channel)
-        (out / "scenes.json").write_text(json.dumps(plan, indent=2), encoding="utf8")
-        print(f"DRY RUN OK: {len(plan.get('scenes', []))} scenes saved to {out / 'scenes.json'}")
+        est_dur = max(30.0, wc * 0.33)
+        plan = generate_scene_plan(title, script_text, fake_words, est_dur, args.channel)
+        resolved = resolve_scene_times(plan["scenes"], fake_words, est_dur, max_hold=4.5)
+        (out / "scenes.json").write_text(json.dumps({"thumbnail": plan.get("thumbnail"), "shorts": plan.get("shorts"), "scenes": resolved}, indent=2), encoding="utf8")
+        print(f"DRY RUN OK: {len(resolved)} resolved scenes (max_hold<=4.5s) saved to {out / 'scenes.json'}")
         return
 
-    # 2. Voiceover (locked: Kokoro-82M am_michael, speed 1.0)
-    print("=== Step 2: Generating voiceover (Kokoro-82M am_michael) ===")
+    # 2. Voiceover (locked: Kokoro-82M am_michael, speed 1.0, chunked for unlimited length!)
+    print("=== Step 2: Generating chunked voiceover (Kokoro-82M am_michael) ===")
     hf_bin = shutil.which("hyperframes") or "hyperframes"
-    raw_wav = audio_dir / "voice_raw.wav"
-    mp3 = audio_dir / "voice.mp3"
-    subprocess.run([hf_bin, "tts", "--text-file", str(out / "script.txt"), "--voice", "am_michael", "--speed", "1.0", "-o", str(raw_wav)], check=True)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-b:a", "192k", str(mp3)], check=True)
+    _, _, raw_dur = synthesize_tts_chunked(script_text, audio_dir, hf_bin)
+    print(f"Raw TTS complete: {raw_dur:.2f}s for {wc} words")
 
     # 3. Transcribe + Tighten pauses (-14 LUFS)
     print("=== Step 3: Transcribing (faster-whisper small.en) & tightening audio ===")
@@ -895,18 +1279,24 @@ def main() -> None:
 
     words_data = json.loads((audio_dir / "words_tight.json").read_text(encoding="utf8"))
     words = [w for seg in words_data for w in seg["words"]]
-    voice_end = float(subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(audio_dir / "voice_tight.wav")],
-        capture_output=True, text=True, check=True
-    ).stdout.strip())
+    voice_end = _probe_duration(audio_dir / "voice_tight.wav")
     end_sec = round(voice_end + 1.6, 2)
-    print(f"Audio finalized: {voice_end:.2f}s voice ({len(words)} words) -> {end_sec:.2f}s video")
+    actual_wpm = round((wc / max(1.0, voice_end)) * 60.0, 1)
+    print(f"Audio finalized: {voice_end:.2f}s voice ({len(words)} transcribed / {wc} script words, ~{actual_wpm} WPM) -> {end_sec:.2f}s video")
+    # Loud truncation guard so silent partial renders can never ship again
+    if wc >= 40:
+        min_voice_sec = (wc / 260.0) * 60.0
+        if voice_end < min_voice_sec:
+            raise RuntimeError(
+                f"Voiceover truncation detected! {voice_end:.1f}s is too short for {wc} words "
+                f"(expected >= {min_voice_sec:.1f}s). Aborting instead of publishing a cut-off video."
+            )
 
-    # 4. Scene plan from Llama 3.3 70B
-    print("=== Step 4: Planning visual scenes ===")
+    # 4. Scene plan from Llama 3.3 70B (chunked + hard max_hold <= 4.5s)
+    print("=== Step 4: Planning fast visual scenes (max_hold <= 4.5s) ===")
     plan = generate_scene_plan(title, script_text, words, end_sec, args.channel)
-    (out / "scenes.json").write_text(json.dumps(plan, indent=2), encoding="utf8")
-    scenes = resolve_scene_times(plan["scenes"], words, end_sec)
+    scenes = resolve_scene_times(plan["scenes"], words, end_sec, max_hold=4.5)
+    (out / "scenes.json").write_text(json.dumps({"thumbnail": plan.get("thumbnail"), "shorts": plan.get("shorts"), "scenes": scenes}, indent=2), encoding="utf8")
 
     # Save Shorts guide
     shorts_md = [f"# Shorts Guide — {title}", ""]
@@ -914,7 +1304,7 @@ def main() -> None:
         shorts_md += [f"## Short {i}", f"- **Hook:** {sh.get('hook', '')}", f"- **Start:** {sh.get('start_quote', '')}", f"- **End:** {sh.get('end_quote', '')}", ""]
     (out / "shorts.md").write_text("\n".join(shorts_md), encoding="utf8")
 
-    # 5. Assets: Fonts + Ambient + Cloudflare FLUX / Pixabay fallback + Thumbnail
+    # 5. Assets: Fonts + Ambient + Quota-smart Pixabay / Cloudflare FLUX + Thumbnail
     print("=== Step 5: Fetching fonts, ambient bed, and visuals ===")
     download_fonts(fdir)
     shutil.copy2(audio_dir / "voice_tight.wav", proj_dir / "assets" / "voice_tight.wav")
@@ -922,16 +1312,43 @@ def main() -> None:
 
     used_px: set[int] = set()
     first_img_path = None
+    flux_used = 0
+    max_flux = 14  # Keep hero FLUX art sharp while staying well inside free daily quota on 8-min videos
+    fb_i = 0
+
     for idx, s in enumerate(scenes):
-        if s.get("type") == "image":
-            dst = img_dir / f"scene_{idx:02d}.jpg"
+        if s.get("type") != "image":
+            continue
+        dst = img_dir / f"scene_{idx:03d}.jpg"
+        ok = False
+        prefer_flux = (
+            idx == 0
+            or (s.get("visual_source") == "flux" and not s.get("is_broll_cut") and bool(s.get("image_prompt")))
+        )
+        if prefer_flux and flux_used < max_flux:
             ok = fetch_cf_image(s.get("image_prompt", title), dst)
-            if not ok:
-                ok = fetch_pixabay_image(s.get("stock_query", "dark moody desk night"), dst, used_px)
             if ok:
-                s["_img"] = dst.name
-                if first_img_path is None:
-                    first_img_path = dst
+                flux_used += 1
+        if not ok:
+            sq = str(s.get("stock_query") or _query_from_text(str(s.get("anchor", "")), fb_i))
+            ok = fetch_pixabay_image(sq, dst, used_px)
+        if not ok:
+            # Try two clean fallback dark editorial queries before falling back to FLUX
+            for _ in range(3):
+                fq = _FALLBACK_STOCK_QUERIES[fb_i % len(_FALLBACK_STOCK_QUERIES)]
+                fb_i += 1
+                if fetch_pixabay_image(fq, dst, used_px):
+                    ok = True
+                    break
+        if not ok and flux_used < max_flux:
+            ok = fetch_cf_image(s.get("image_prompt") or f"Dark minimalist editorial shot evoking {s.get('stock_query', title)}", dst)
+            if ok:
+                flux_used += 1
+        if ok:
+            s["_img"] = dst.name
+            if first_img_path is None:
+                first_img_path = dst
+    print(f"Visual assets ready: {sum(1 for s in scenes if s.get('_img'))} images ({flux_used} FLUX AI + {len(used_px)} Pixabay HD)")
 
     thumb_bg = img_dir / "thumb_bg.jpg"
     th_spec = plan.get("thumbnail", {})
