@@ -19,19 +19,33 @@ on:
         type: string
         default: "PRACTICAL PSYCHOLOGY"
       target_minutes:
-        description: "Only used if script is empty (e.g. 1 for test, 8 for full)"
+        description: "Only used if script is empty (1, 5, 8, 10)"
         required: false
         type: choice
         options: ["1", "5", "8", "10"]
         default: "8"
+      parts:
+        description: "Parallel render parts (6 = fastest!)"
+        required: false
+        type: choice
+        options: ["6", "5", "3", "1"]
+        default: "6"
 
 permissions:
   contents: write
 
 jobs:
-  build-video:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 25
+    outputs:
+      parts_json: ${{ steps.meta.outputs.parts_json }}
+      parts_count: ${{ steps.meta.outputs.parts_count }}
+      slug: ${{ steps.meta.outputs.slug }}
+      mp4_name: ${{ steps.meta.outputs.mp4_name }}
+      title: ${{ steps.meta.outputs.title }}
+      duration_sec: ${{ steps.meta.outputs.duration_sec }}
+      words: ${{ steps.meta.outputs.words }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -61,21 +75,30 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements-ci.txt"
 
-      - name: Install system deps (FFmpeg, espeak-ng, Chrome libs)
+      - name: Cache Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-whisper-small-en-v1
+
+      - name: Install system deps (FFmpeg, espeak-ng)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg espeak-ng libsndfile1
 
-      - name: Install Python dependencies (Whisper + Kokoro TTS + Pillow)
+      - name: Install Python deps (Whisper + Kokoro TTS + Pillow)
         run: |
-          pip install --upgrade pip -q
+          pip install -q --upgrade pip
           pip install -q -r requirements-ci.txt
 
-      - name: Install HyperFrames CLI & headless Chrome
+      - name: Install HyperFrames CLI (no hanging browser download!)
         run: |
-          npm install -g hyperframes@0.8.226
-          hyperframes browser ensure
+          timeout 180 npm install -g hyperframes@0.8.226 --no-audit --no-fund --loglevel=error
+          which google-chrome chromium chromium-browser || true
+          echo "hyperframes ready: $(hyperframes --version)"
 
       - name: Save script input safely to file
         env:
@@ -84,7 +107,7 @@ jobs:
           mkdir -p /tmp/vid_in
           printf '%s' "$SCRIPT_IN" > /tmp/vid_in/script.txt
 
-      - name: Generate Voiceover, Visuals & Render MP4
+      - name: Prepare voiceover, scenes, visuals & project bundle
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -92,11 +115,158 @@ jobs:
           TITLE_IN: ${{ inputs.title }}
           CHANNEL_IN: ${{ inputs.channel_name }}
           TARGET_MIN: ${{ inputs.target_minutes }}
+          PARTS_IN: ${{ inputs.parts }}
         run: |
-          ARGS=(--outdir "videos/run_${{ github.run_number }}" --channel "$CHANNEL_IN" --target-minutes "$TARGET_MIN")
+          ARGS=(--outdir "videos/run_${{ github.run_number }}" --channel "$CHANNEL_IN" --target-minutes "$TARGET_MIN" --parts "$PARTS_IN" --prepare-only)
           if [ -n "$TITLE_IN" ]; then ARGS+=(--title "$TITLE_IN"); fi
           if [ -s /tmp/vid_in/script.txt ]; then ARGS+=(--script-file /tmp/vid_in/script.txt); fi
           python tools/auto_video.py "${ARGS[@]}"
+
+      - name: Export matrix outputs
+        id: meta
+        run: |
+          python - <<'PY'
+          import json, os
+          m = json.load(open("videos/run_${{ github.run_number }}/meta.json"))
+          idxs = [p["index"] for p in m["parts"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"parts_json={json.dumps(idxs)}\n")
+              fh.write(f"parts_count={len(idxs)}\n")
+              fh.write(f"slug={m['slug']}\n")
+              fh.write(f"mp4_name={m['mp4_name']}\n")
+              fh.write(f"title={m['title'].replace(chr(10), ' ')}\n")
+              fh.write(f"duration_sec={m['duration_sec']}\n")
+              fh.write(f"words={m['words']}\n")
+          print("Matrix parts:", idxs, "Total duration:", m["duration_sec"])
+          PY
+
+      - name: Upload internal bundle for parallel render jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ github.run_number }}
+          path: videos/run_${{ github.run_number }}
+          retention-days: 1
+
+  render-part:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        part: ${{ fromJson(needs.prepare.outputs.parts_json) }}
+    steps:
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg & HyperFrames CLI (uses pre-installed Chrome!)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          timeout 180 npm install -g hyperframes@0.8.226 --no-audit --no-fund --loglevel=error
+          CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          if [ -z "$CHROME" ]; then
+            echo "No pre-installed Chrome found, installing via Playwright/apt fallback..."
+            sudo apt-get install -y -qq chromium-browser || true
+            CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          fi
+          echo "Using Chrome: $CHROME"
+          echo "HYPERFRAMES_BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
+
+      - name: Download project bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ github.run_number }}
+          path: work
+
+      - name: Render part ${{ matrix.part }} (video-only, zero audio seams)
+        run: |
+          read -r START END <<< "$(python3 -c "import json; p=[x for x in json.load(open('work/meta.json'))['parts'] if x['index']==${{ matrix.part }}][0]; print(p['start'], p['end'])")"
+          echo "Rendering part ${{ matrix.part }}: ${START}s -> ${END}s"
+          mkdir -p parts_out
+          hyperframes render work/project --fps 30 --sdr -q standard --start "$START" --end "$END" -o "parts_out/raw_${{ matrix.part }}.mp4"
+          # Keep crisp video-only stream; master audio is muxed in one clean pass during merge!
+          ffmpeg -y -v error -i "parts_out/raw_${{ matrix.part }}.mp4" -an -c:v copy "parts_out/part_${{ matrix.part }}.mp4"
+          rm -f "parts_out/raw_${{ matrix.part }}.mp4"
+          ls -lh "parts_out/part_${{ matrix.part }}.mp4"
+
+      - name: Upload rendered part ${{ matrix.part }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: part-${{ github.run_number }}-${{ matrix.part }}
+          path: parts_out/part_${{ matrix.part }}.mp4
+          retention-days: 1
+
+  merge-and-publish:
+    needs: [prepare, render-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository (for final_check.py)
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements-ci.txt"
+
+      - name: Cache Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-whisper-small-en-v1
+
+      - name: Install FFmpeg & light check deps
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q faster-whisper==1.2.1 numpy
+
+      - name: Download bundle & all rendered parts
+        run: |
+          mkdir -p work parts_in
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-${{ github.run_number }}
+          path: work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-${{ github.run_number }}-*
+          path: parts_in
+          merge-multiple: true
+
+      - name: Concat parts frame-exact & mux master audio (-14 LUFS)
+        run: |
+          MP4_NAME="${{ needs.prepare.outputs.mp4_name }}"
+          OUT_MP4="work/renders/${MP4_NAME}"
+          DUR="${{ needs.prepare.outputs.duration_sec }}"
+          FADE_OUT_START=$(python3 -c "print(max(0.0, round(float('${DUR}') - 2.6, 2)))")
+          mkdir -p work/renders
+
+          python3 - <<'PY'
+          import pathlib, re
+          files = sorted(pathlib.Path("parts_in").glob("part_*.mp4"), key=lambda p: int(re.search(r"(\d+)", p.stem).group(1)))
+          print("Merging parts:", [str(f) for f in files])
+          pathlib.Path("concat.txt").write_text("\n".join(f"file '{f.resolve()}'" for f in files) + "\n", encoding="utf8")
+          PY
+
+          if ! ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:v copy video_only.mp4; then
+            echo "Copy concat failed — falling back to clean libx264 re-encode"
+            ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p video_only.mp4
+          fi
+
+          ffmpeg -y -v error -i video_only.mp4 -i work/audio/voice_tight.wav -i work/project/assets/ambient.wav \
+            -filter_complex "[1:a]volume=0.88,apad=whole_dur=${DUR}[vo];[2:a]volume=0.04,afade=t=in:d=1.2,afade=t=out:st=${FADE_OUT_START}:d=2.6[bg];[vo][bg]amix=inputs=2:duration=first:normalize=0[a]" \
+            -map 0:v:0 -map "[a]" -c:v copy -c:a aac -b:a 192k -ar 48000 -movflags +faststart -shortest "$OUT_MP4"
+          ls -lh "$OUT_MP4"
+
+      - name: Audio & Loudness self-check
+        id: check
+        run: |
+          MP4_NAME="${{ needs.prepare.outputs.mp4_name }}"
+          python tools/edit_kit/final_check.py work "work/renders/${MP4_NAME}" | tee /tmp/final_check.txt
 
       - name: Publish direct MP4 on GitHub Release (NO ZIP!)
         env:
@@ -104,31 +274,29 @@ jobs:
           RUN_NO: ${{ github.run_number }}
           REPO: ${{ github.repository }}
           IS_PRIVATE: ${{ github.event.repository.private }}
+          MP4_NAME: ${{ needs.prepare.outputs.mp4_name }}
+          SLUG: ${{ needs.prepare.outputs.slug }}
+          TITLE: ${{ needs.prepare.outputs.title }}
+          DUR: ${{ needs.prepare.outputs.duration_sec }}
+          WC: ${{ needs.prepare.outputs.words }}
+          PARTS_N: ${{ needs.prepare.outputs.parts_count }}
         run: |
-          META="videos/run_${RUN_NO}/meta.json"
-          MP4=$(python -c "import json; print(json.load(open('$META'))['mp4'])")
-          THUMB=$(python -c "import json; print(json.load(open('$META'))['thumbnail'])")
-          TITLE=$(python -c "import json; print(json.load(open('$META'))['title'])")
-          DUR=$(python -c "import json; print(json.load(open('$META'))['duration_sec'])")
-          WC=$(python -c "import json; print(json.load(open('$META'))['words'])")
-          SLUG=$(python -c "import json; print(json.load(open('$META'))['slug'])")
-          CHECK=$(python -c "import json; print(json.load(open('$META'))['final_check'])")
           TAG="video-${RUN_NO}-${SLUG}"
-          MP4_NAME=$(basename "$MP4")
           RELEASE_DL="https://github.com/${REPO}/releases/download/${TAG}/${MP4_NAME}"
+          CHECK=$(cat /tmp/final_check.txt)
 
           {
             echo "## ${TITLE}"
             echo ""
-            echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Voice:** \`am_michael\` (Kokoro-82M)"
-            echo "- **Direct MP4 Download (no zip):** [${MP4_NAME}](${RELEASE_DL})"
+            echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Rendered in:** ${PARTS_N} parallel parts  ·  **Voice:** \`am_michael\`"
+            echo "- **Direct MP4 Download (NO zip):** [${MP4_NAME}](${RELEASE_DL})"
             echo ""
             if [ "$IS_PRIVATE" = "false" ]; then
               echo "### Preview"
               echo "<video src=\"${RELEASE_DL}\" controls width=\"720\"></video>"
               echo ""
             else
-              echo "> *Private repo note:* Click the direct \`${MP4_NAME}\` link above or under **Assets** below to download/play the MP4 directly — no zip extraction needed."
+              echo "> *Private repo:* Click **\`${MP4_NAME}\`** above or in **Assets** below to download/play directly — no zip extraction needed."
               echo ""
             fi
             echo "### Audio & Loudness Check"
@@ -138,10 +306,10 @@ jobs:
           } > /tmp/release_notes.md
 
           gh release create "$TAG" \
-            "$MP4" \
-            "$THUMB" \
-            "videos/run_${RUN_NO}/script.txt" \
-            "videos/run_${RUN_NO}/shorts.md" \
+            "work/renders/${MP4_NAME}" \
+            "work/renders/thumbnail.png" \
+            "work/script.txt" \
+            "work/shorts.md" \
             --title "Video #${RUN_NO}: ${TITLE}" \
             --notes-file /tmp/release_notes.md
 

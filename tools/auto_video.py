@@ -831,6 +831,8 @@ def main() -> None:
     ap.add_argument("--channel", default="PRACTICAL PSYCHOLOGY")
     ap.add_argument("--target-minutes", type=int, default=8)
     ap.add_argument("--outdir", default="")
+    ap.add_argument("--parts", type=int, default=6)
+    ap.add_argument("--prepare-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -935,21 +937,45 @@ def main() -> None:
         thumb_bg = first_img_path
     make_thumbnail(th_spec, thumb_bg, fdir, renders_dir / "thumbnail.png")
 
-    # 6. Build HyperFrames composition & Render MP4
-    print("=== Step 6: Building HyperFrames composition & rendering MP4 ===")
+    # 6. Build HyperFrames composition
+    print("=== Step 6: Building HyperFrames composition ===")
     build_hyperframes_project(proj_dir, scenes, words, round(voice_end, 2), end_sec, args.channel)
     mp4_path = renders_dir / f"{slug}.mp4"
+
+    # Compute frame-aligned parallel render slices (default 6 parts for fast CI matrix!)
+    n_parts = 1 if end_sec < 24 else max(1, min(6, int(args.parts)))
+    total_frames = int(round(end_sec * 30))
+    parts = []
+    for pi in range(n_parts):
+        f0 = int(round(pi * total_frames / n_parts))
+        f1 = int(round((pi + 1) * total_frames / n_parts))
+        parts.append({
+            "index": pi,
+            "start": round(f0 / 30.0, 3),
+            "end": round(end_sec if pi == n_parts - 1 else (f1 / 30.0), 3),
+        })
+
+    meta = {
+        "title": title, "slug": slug, "words": wc, "duration_sec": end_sec,
+        "scenes": len(scenes), "mp4": str(mp4_path), "mp4_name": mp4_path.name,
+        "thumbnail": str(renders_dir / "thumbnail.png"),
+        "parts": parts, "voice_end": round(voice_end, 2),
+    }
+    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
+
+    if args.prepare_only:
+        print(f"PREPARE ONLY DONE: {len(scenes)} scenes, {end_sec:.2f}s, {n_parts} parallel parts -> {out / 'meta.json'}")
+        return
+
+    print("=== Step 6b: Rendering MP4 locally ===")
     subprocess.run([hf_bin, "render", str(proj_dir), "-o", str(mp4_path)], check=True)
 
     # 7. Final check
     print("=== Step 7: Running final_check.py ===")
     chk = subprocess.run([sys.executable, str(ROOT / "tools" / "edit_kit" / "final_check.py"), str(out), str(mp4_path)], capture_output=True, text=True)
     print(chk.stdout)
-    (out / "meta.json").write_text(json.dumps({
-        "title": title, "slug": slug, "words": wc, "duration_sec": end_sec,
-        "scenes": len(scenes), "mp4": str(mp4_path), "thumbnail": str(renders_dir / "thumbnail.png"),
-        "final_check": chk.stdout.strip(),
-    }, indent=2), encoding="utf8")
+    meta["final_check"] = chk.stdout.strip()
+    (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
     print(f"DONE: {mp4_path}")
 
 
