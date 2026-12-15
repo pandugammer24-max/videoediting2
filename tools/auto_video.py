@@ -578,10 +578,12 @@ def build_hyperframes_project(
             sc_js.append(f'tl.fromTo("#{sid}_a",{{y:36,opacity:0}},{{y:0,opacity:1,duration:0.32,ease:"expo.out"}},{t + 0.04:.3f});')
             sc_js.append(f'tl.fromTo("#{sid}_b",{{y:40,opacity:0}},{{y:0,opacity:1,duration:0.34,ease:"expo.out"}},{t + 0.34:.3f});')
         elif typ == "strike":
+            st_lbl = H.escape(str(s.get("label", "IT ISN'T")).upper())
+            st_wrg = H.escape(str(s.get("wrong", "")).upper())
             sc_blocks.append(
                 f'<div class="sc" id="{sid}"><div class="bg-base"></div>'
-                f'<div class="k-center"><div class="k-sub mono">{H.escape(str(s.get("label", "IT ISN\'T")).upper())}</div>'
-                f'<div class="k-big"><span class="k-line" id="{sid}_w">{H.escape(str(s.get("wrong", "")).upper())}'
+                f'<div class="k-center"><div class="k-sub mono">{st_lbl}</div>'
+                f'<div class="k-big"><span class="k-line" id="{sid}_w">{st_wrg}'
                 f'<i class="k-slash" id="{sid}_sl"></i></span></div></div></div>'
             )
             sc_js.append(f'gsap.set("#{sid}_sl",{{scaleX:0}});tl.fromTo("#{sid}_w",{{y:28,opacity:0}},{{y:0,opacity:1,duration:0.3,ease:"expo.out"}},{t + 0.04:.3f});tl.to("#{sid}_sl",{{scaleX:1,duration:0.34,ease:"power2.inOut"}},{t + 0.65:.3f});tl.to("#{sid}_w",{{opacity:0.46,duration:0.25}},{t + 1.0:.3f});')
