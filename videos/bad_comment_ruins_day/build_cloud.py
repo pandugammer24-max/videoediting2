@@ -1585,24 +1585,23 @@ def write_metadata(manifest: dict, total_dur: float, script_text: str) -> None:
 
 
 def make_local_storyboard() -> None:
-    """Capture 16 crisp labeled single-frame previews via HyperFrames draft still (lightweight — NO full render!)."""
+    """Capture 16 crisp labeled single-frame previews via hyperframes snapshot (single warm session, ~15s!)."""
     hf_bin = find_hf_bin()
     sb_dir = V / "storyboard"
     fr_dir = sb_dir / "frames"
+    if fr_dir.exists():
+        shutil.rmtree(fr_dir)
     fr_dir.mkdir(parents=True, exist_ok=True)
     picks = json.loads((V / "storyboard_picks.json").read_text(encoding="utf-8"))
+    ats = [round(float(pk["t"]), 2) for pk in picks]
+    print(f"=== Step 6: hyperframes snapshot ({len(picks)} frames, ~15s single session) ===", flush=True)
+    run_cmd([hf_bin, "snapshot", str(PROJ), "--at", ",".join(map(str, ats)), "--no-end", "-o", str(fr_dir)])
+    frames = sorted(fr_dir.glob("*.png"))
     font_hdr = ImageFont.truetype(str(ASSETS / "fonts" / "JetBrains_Mono_500.ttf"), 20)
     font_sub = ImageFont.truetype(str(ASSETS / "fonts" / "Inter_600.ttf"), 17)
     tiles = []
-    print(f"=== Step 6: Capturing {len(picks)} local storyboard stills (lightweight, NO full MP4 render) ===", flush=True)
-    for idx, pk in enumerate(picks):
+    for idx, (png, pk) in enumerate(zip(frames, picks)):
         t0 = float(pk["t"])
-        t1 = round(t0 + 0.16, 3)
-        clip_mp4 = fr_dir / f"f_{idx:02d}.mp4"
-        png = fr_dir / f"f_{idx:02d}.png"
-        run_cmd([hf_bin, "render", str(PROJ), "--fps", "25", "--sdr", "-q", "draft", "--start", str(t0), "--end", str(t1), "-o", str(clip_mp4)])
-        run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(clip_mp4), "-frames:v", "1", str(png)])
-        clip_mp4.unlink(missing_ok=True)
         im = Image.open(png).convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)
         card = Image.new("RGB", (640, 424), (17, 18, 22))
         card.paste(im, (0, 0))
@@ -1611,7 +1610,6 @@ def make_local_storyboard() -> None:
         d.text((12, 367), f"{idx+1:02d}. {pk['label']}  ({mm}:{ss:02d})", font=font_hdr, fill=(56, 189, 248))
         d.text((12, 394), pk.get("words", "")[:58], font=font_sub, fill=(220, 224, 232))
         tiles.append(card)
-        print(f"  [{idx+1:02d}/{len(picks):02d}] {pk['label']} @ {t0:.2f}s", flush=True)
     for sheet_i in range(0, len(tiles), 8):
         group = tiles[sheet_i:sheet_i + 8]
         sheet = Image.new("RGB", (640 * 4 + 30, 424 * 2 + 24), (10, 11, 15))

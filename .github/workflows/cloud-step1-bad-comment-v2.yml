@@ -65,7 +65,7 @@ jobs:
           python -m py_compile videos/bad_comment_ruins_day/build_cloud.py
           python videos/bad_comment_ruins_day/build_cloud.py
 
-      - name: Capture 16 labeled storyboard frames (via HyperFrames engine)
+      - name: Capture 16 labeled storyboard frames (via hyperframes snapshot — ~15s single session!)
         run: |
           mkdir -p /tmp/sb_frames /tmp/sb_out
           python - <<'PY'
@@ -74,26 +74,24 @@ jobs:
 
           vdir = pathlib.Path("videos/bad_comment_ruins_day")
           picks = json.loads((vdir / "storyboard_picks.json").read_text(encoding="utf-8"))
+          ats = [round(float(pk["t"]), 2) for pk in picks]
+          out_fr = pathlib.Path("/tmp/sb_frames")
+          subprocess.run([
+              "hyperframes", "snapshot", str(vdir / "project"),
+              "--at", ",".join(map(str, ats)),
+              "--no-end",
+              "-o", str(out_fr),
+          ], check=True)
+          frames = sorted(out_fr.glob("*.png"))
+          print(f"Captured {len(frames)} PNGs for {len(picks)} picks: {[f.name for f in frames]}", flush=True)
+          if len(frames) < len(picks):
+              raise RuntimeError(f"Expected {len(picks)} snapshot PNGs, got {len(frames)}")
+
           font_hdr = ImageFont.truetype(str(vdir / "assets/fonts/JetBrains_Mono_500.ttf"), 20)
           font_sub = ImageFont.truetype(str(vdir / "assets/fonts/Inter_600.ttf"), 17)
           tiles = []
-
-          for idx, pk in enumerate(picks):
+          for idx, (png, pk) in enumerate(zip(frames, picks)):
               t0 = float(pk["t"])
-              t1 = round(t0 + 0.16, 3)
-              clip_mp4 = pathlib.Path(f"/tmp/sb_frames/f_{idx:02d}.mp4")
-              png = pathlib.Path(f"/tmp/sb_frames/f_{idx:02d}.png")
-              subprocess.run([
-                  "hyperframes", "render", str(vdir / "project"),
-                  "--fps", "25", "--sdr", "-q", "draft",
-                  "--start", str(t0), "--end", str(t1),
-                  "-o", str(clip_mp4),
-              ], check=True)
-              subprocess.run([
-                  "ffmpeg", "-y", "-v", "error", "-i", str(clip_mp4),
-                  "-frames:v", "1", str(png),
-              ], check=True)
-              clip_mp4.unlink(missing_ok=True)
               im = Image.open(png).convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)
               card = Image.new("RGB", (640, 424), (17, 18, 22))
               card.paste(im, (0, 0))
@@ -102,7 +100,6 @@ jobs:
               d.text((12, 367), f"{idx+1:02d}. {pk['label']}  ({mm}:{ss:02d})", font=font_hdr, fill=(56, 189, 248))
               d.text((12, 394), pk.get("words", "")[:58], font=font_sub, fill=(220, 224, 232))
               tiles.append(card)
-              print(f"  Captured [{idx+1:02d}/{len(picks):02d}] {pk['label']} @ {t0:.2f}s", flush=True)
 
           for sheet_i in range(0, len(tiles), 8):
               group = tiles[sheet_i:sheet_i + 8]
