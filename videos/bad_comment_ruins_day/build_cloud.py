@@ -54,8 +54,16 @@ def esc(s: str) -> str:
     return H.escape(str(s), quote=True)
 
 
+_NUM_WORDS = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+    "ten": "10", "eleven": "11", "twelve": "12", "thirty": "30",
+}
+
+
 def norm_tok(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", s.lower())
+    t = re.sub(r"[^a-z0-9]+", "", s.lower())
+    return _NUM_WORDS.get(t, t)
 
 
 def probe_dur(p: pathlib.Path) -> float:
@@ -140,7 +148,7 @@ def build_voice(script_text: str) -> float:
     AD.mkdir(parents=True, exist_ok=True)
     cdir = AD / "chunks"
     cdir.mkdir(parents=True, exist_ok=True)
-    hf_bin = shutil.which("hyperframes") or "hyperframes"
+    hf_bin = find_hf_bin()
 
     tts_text = prepare_tts_text(script_text)
     chunks = chunk_script(tts_text, max_words=105)
@@ -379,16 +387,43 @@ def make_fallback_gradient(dst: pathlib.Path, idx: int, size: tuple[int, int] = 
     Image.fromarray(arr).save(dst, "JPEG", quality=92)
 
 
+def load_env() -> None:
+    env_p = ROOT / ".env"
+    if not env_p.exists():
+        return
+    for ln in env_p.read_text(encoding="utf-8").splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+
+def find_hf_bin() -> str:
+    for cand in (
+        shutil.which("hyperframes"),
+        shutil.which("hyperframes.cmd"),
+        str(pathlib.Path(os.environ.get("APPDATA", "")) / "npm" / "hyperframes.cmd"),
+    ):
+        if cand and pathlib.Path(cand).exists():
+            return cand
+    return "hyperframes"
+
+
 def generate_images(manifest: dict) -> dict[str, pathlib.Path]:
     img_dir = PROJ / "assets" / "img"
     img_dir.mkdir(parents=True, exist_ok=True)
     RENDERS.mkdir(parents=True, exist_ok=True)
-    print(f"=== Step 3: Generating {len(manifest['images']) + 1} free HD visuals (FLUX -> Pixabay backup) ===", flush=True)
+    print(f"=== Step 3: Checking/generating {len(manifest['images']) + 1} free HD visuals ===", flush=True)
     out: dict[str, pathlib.Path] = {}
     used_pb: set[str] = set()
     for idx, item in enumerate(manifest["images"]):
         iid = item["id"]
         dst = img_dir / f"{iid}.jpg"
+        if dst.exists() and dst.stat().st_size > 15_000:
+            out[iid] = dst
+            print(f"  [{idx+1:02d}/{len(manifest['images']):02d}] {iid}.jpg <- REUSED (local)", flush=True)
+            continue
         ok = cf_flux(item["prompt"], dst, size=(1920, 1080))
         src = "FLUX"
         if not ok:
@@ -400,14 +435,14 @@ def generate_images(manifest: dict) -> dict[str, pathlib.Path]:
         out[iid] = dst
         print(f"  [{idx+1:02d}/{len(manifest['images']):02d}] {iid}.jpg <- {src}", flush=True)
 
-    # Thumbnail BG (fresh amber/cyan split style — zero copy-paste of dark left-text template!)
     thumb_bg = img_dir / "thumb_bg.jpg"
     th_info = manifest["thumbnail"]
-    ok = cf_flux(th_info["prompt"], thumb_bg, size=(1280, 720))
-    if not ok:
-        ok = pixabay_fetch("smartphone desk dark night glow", thumb_bg, used_pb, size=(1280, 720))
-    if not ok:
-        make_fallback_gradient(thumb_bg, 2, size=(1280, 720))
+    if not (thumb_bg.exists() and thumb_bg.stat().st_size > 15_000):
+        ok = cf_flux(th_info["prompt"], thumb_bg, size=(1280, 720))
+        if not ok:
+            ok = pixabay_fetch("smartphone desk dark night glow", thumb_bg, used_pb, size=(1280, 720))
+        if not ok:
+            make_fallback_gradient(thumb_bg, 2, size=(1280, 720))
     build_thumbnail(thumb_bg, th_info["text_line1"], th_info["text_line2"], RENDERS / "thumbnail.png")
     return out
 
@@ -1499,10 +1534,55 @@ def write_metadata(manifest: dict, total_dur: float, script_text: str) -> None:
     )
 
 
+def make_local_storyboard() -> None:
+    """Capture 16 crisp labeled single-frame previews via HyperFrames draft still (lightweight — NO full render!)."""
+    hf_bin = find_hf_bin()
+    sb_dir = V / "storyboard"
+    fr_dir = sb_dir / "frames"
+    fr_dir.mkdir(parents=True, exist_ok=True)
+    picks = json.loads((V / "storyboard_picks.json").read_text(encoding="utf-8"))
+    font_hdr = ImageFont.truetype(str(ASSETS / "fonts" / "JetBrains_Mono_500.ttf"), 20)
+    font_sub = ImageFont.truetype(str(ASSETS / "fonts" / "Inter_600.ttf"), 17)
+    tiles = []
+    print(f"=== Step 6: Capturing {len(picks)} local storyboard stills (lightweight, NO full MP4 render) ===", flush=True)
+    for idx, pk in enumerate(picks):
+        t0 = float(pk["t"])
+        t1 = round(t0 + 0.08, 3)
+        clip_mp4 = fr_dir / f"f_{idx:02d}.mp4"
+        png = fr_dir / f"f_{idx:02d}.png"
+        run_cmd([hf_bin, "render", str(PROJ), "--fps", "15", "--sdr", "-q", "draft", "--start", str(t0), "--end", str(t1), "-o", str(clip_mp4)])
+        run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(clip_mp4), "-frames:v", "1", str(png)])
+        clip_mp4.unlink(missing_ok=True)
+        im = Image.open(png).convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)
+        card = Image.new("RGB", (640, 424), (17, 18, 22))
+        card.paste(im, (0, 0))
+        d = ImageDraw.Draw(card)
+        mm, ss = int(t0 // 60), int(t0 % 60)
+        d.text((12, 367), f"{idx+1:02d}. {pk['label']}  ({mm}:{ss:02d})", font=font_hdr, fill=(56, 189, 248))
+        d.text((12, 394), pk.get("words", "")[:58], font=font_sub, fill=(220, 224, 232))
+        tiles.append(card)
+        print(f"  [{idx+1:02d}/{len(picks):02d}] {pk['label']} @ {t0:.2f}s", flush=True)
+    for sheet_i in range(0, len(tiles), 8):
+        group = tiles[sheet_i:sheet_i + 8]
+        sheet = Image.new("RGB", (640 * 4 + 30, 424 * 2 + 24), (10, 11, 15))
+        for k, card in enumerate(group):
+            col, row = k % 4, k // 4
+            sheet.paste(card, (6 + col * 646, 6 + row * 432))
+        out_p = sb_dir / f"storyboard_{(sheet_i // 8) + 1}.jpg"
+        sheet.save(out_p, "JPEG", quality=92, optimize=True)
+        print(f"  Saved {out_p}", flush=True)
+
+
 def main() -> None:
+    load_env()
+    do_sb = "--storyboard" in sys.argv
     manifest = json.loads(PROMPTS_P.read_text(encoding="utf-8"))
     script_text = SCRIPT_P.read_text(encoding="utf-8").strip()
-    voice_dur = build_voice(script_text)
+    if (AD / "voice_tight.wav").exists() and (AD / "words_tight.json").exists() and "--reuse-voice" in sys.argv:
+        voice_dur = probe_dur(AD / "voice_tight.wav")
+        print(f"Reusing existing local voice_tight.wav ({voice_dur:.2f}s)", flush=True)
+    else:
+        voice_dur = build_voice(script_text)
     words = load_words()
     if len(words) < 100:
         raise RuntimeError(f"Too few transcribed words ({len(words)}); aborting.")
@@ -1511,7 +1591,9 @@ def main() -> None:
     total_dur, sfx_cues = build_project(manifest, words, voice_dur)
     mix_audio(total_dur, sfx_cues)
     write_metadata(manifest, total_dur, script_text)
-    print(f"CLOUD BUILD READY: {total_dur:.2f}s ({total_dur/60:.2f} min) | 6 parallel render slices", flush=True)
+    if do_sb:
+        make_local_storyboard()
+    print(f"PREP READY: {total_dur:.2f}s ({total_dur/60:.2f} min) | 6 parallel render slices ready for GitHub!", flush=True)
 
 
 if __name__ == "__main__":
