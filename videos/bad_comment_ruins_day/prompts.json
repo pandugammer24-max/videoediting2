@@ -1,0 +1,35 @@
+{
+  "title": "Why One Bad Comment Ruins Your Day",
+  "slug": "bad-comment-ruins-day",
+  "channel": "Dr tahira Rubab",
+  "handle": "@Psychology-dr-tahira",
+  "brand": "Everyday Psychology",
+  "thumbnail": {
+    "text_line1": "STILL",
+    "text_line2": "STUCK",
+    "accent_line": 2,
+    "prompt": "Dramatic split-contrast editorial photograph of a modern dark-walnut office desk at night: one lone smartphone lying face-up casting a sharp electric cyan and amber glow upward in the center, blurred city dusk window behind it, rich slate shadows, shallow depth of field, zero readable text, zero letters, zero faces, zero watermarks"
+  },
+  "images": [
+    {"id": "s_01", "query": "laptop desk night office", "prompt": "Cinematic dark modern workspace desk on a late Tuesday afternoon, open laptop casting cool cyan glow on dark oak wood, rain-streaked high-rise office window, moody dusk light, shallow depth of field, no faces, no text"},
+    {"id": "s_02", "query": "car interior night rain", "prompt": "View from driver seat inside a parked car at dusk during light rain, blurred amber street lights and brake lights glowing through wet windshield, moody dark slate interior, cinematic photography, no faces, no text"},
+    {"id": "s_03", "query": "dinner table evening dim", "prompt": "Warm dimly lit home dining table in the evening, untouched plate beside a quiet water glass and a face-down dark smartphone near the edge, dramatic contrast between warm lamp and cool blue night window, no people, no text"},
+    {"id": "s_04", "query": "bedroom ceiling night dark", "prompt": "Dark minimalist bedroom at 11 PM viewed from bed angle looking at soft shadowed ceiling and venetian blinds, pale cyan streetlight slivers across the wall, lonely late-night atmosphere, no faces, no text"},
+    {"id": "s_05", "query": "restaurant table night warm", "prompt": "Cozy upscale restaurant booth after a Friday dinner, warm pendant lamps glowing over two empty glasses and linen napkins, cinematic bokeh lights in dark background, intimate moody photography, no faces, no text"},
+    {"id": "s_06", "query": "smartphone dark bed morning", "prompt": "Quiet minimalist bedroom side table on Sunday morning, single smartphone glowing softly next to a ceramic coffee mug, cool overcast window curtains, moody shallow depth of field, no faces, no text"},
+    {"id": "s_07", "query": "paper envelope dark desk", "prompt": "Unopened crisp white paper envelope resting alone on a dark obsidian slate desk under a single directional desk lamp, subtle cool cyan rim light, stark minimalist editorial still life, no readable text, no logos"},
+    {"id": "s_08", "query": "dark clouds rain window", "prompt": "Wide moody sky of passing dark blue-gray rain clouds seen through a tall floor-to-ceiling minimalist office glass window at dusk, calm atmospheric light, ultra clean composition, no text"},
+    {"id": "s_09", "query": "wild forest path dusk", "prompt": "Misty ancient forest trail at blue-hour dusk, dense dark pine silhouettes and low wild berry bushes along a shadowed edge, subtle atmospheric fog, cinematic documentary photography, no people, no text"},
+    {"id": "s_10", "query": "dark shadow forest fog", "prompt": "Dramatic deep forest undergrowth at twilight, tangled dark branches catching faint cold blue moonlight against heavy mist, subtle tension and mystery, wide cinematic shot, no creatures, no people, no text"},
+    {"id": "s_11", "query": "modern glass office corridor", "prompt": "Empty sleek modern glass corporate hallway at twilight, polished dark floor reflecting cool cyan ceiling strips and distant glowing doorway, calm quiet architectural photography, no people, no text"},
+    {"id": "s_12", "query": "empty conference room table", "prompt": "Empty glass-walled boardroom conference table viewed slightly from the side at dusk, dark leather chairs aligned neatly, city skyline lights softly blurred outside, cool cyan rim light, no people, no text"},
+    {"id": "s_13", "query": "notebook pen dark desk lamp", "prompt": "Overhead editorial shot of a sleek open blank matte paper notebook beside a black metal fountain pen on a dark charcoal desk, warm pool of desk lamp light, crisp shadows, zero writing, zero text"},
+    {"id": "s_14", "query": "closed laptop evening desk", "prompt": "Minimalist brushed-aluminum laptop firmly closed on a clean dark walnut desk beside a quiet brass desk lamp, soft dusk blue city light through blinds, calm resolved mood, no faces, no text"},
+    {"id": "s_15", "query": "stopwatch timer dark table", "prompt": "Minimalist dark matte mechanical analog desk clock resting on slate stone, warm amber side light and faint cyan rim highlight, ultra clean macro still life, no readable words, no brand logo"},
+    {"id": "s_16", "query": "yellow sticky note desk", "prompt": "Close-up moody studio photograph of a blank pale yellow paper square note pressed onto the dark aluminum bezel of a monitor, soft desk lamp glow, blurred dark office behind, zero writing, zero text"},
+    {"id": "s_17", "query": "morning sunlight desk coffee", "prompt": "Clean calm office desk at 9 AM morning golden sunlight streaming through tall windows across a ceramic mug and closed leather journal, fresh clear new-day atmosphere, no people, no text"},
+    {"id": "s_18", "query": "glass skyscraper twilight", "prompt": "Upward architectural view of a sleek dark glass office tower at twilight, one lone illuminated window near the top glowing softly against deep slate blue sky, calm editorial minimalism, no text"},
+    {"id": "s_19", "query": "window silhouette evening calm", "prompt": "Quiet balcony window view overlooking calm city lights at blue hour dusk, clean reflective glass, faint cool cyan ambient light, reflective peaceful ending shot, no faces, no text"},
+    {"id": "s_20", "query": "minimal dark office chair", "prompt": "Single modern ergonomic dark office chair slightly pulled back from a clean minimalist desk in a dimly lit studio room after hours, warm rim light contrasting deep shadows, no people, no text"}
+  ]
+}
