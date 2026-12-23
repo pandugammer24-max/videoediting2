@@ -179,29 +179,100 @@ def build_voice(script_text: str) -> float:
     run_cmd(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c:a", "pcm_s16le", str(raw_wav)])
     run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(raw_wav), "-c:a", "libmp3lame", "-b:a", "192k", str(AD / "voice.mp3")])
 
-    # Transcribe & tighten
-    print("=== Step 2: faster-whisper transcribe + tighten.py ===", flush=True)
-    run_cmd([sys.executable, str(ROOT / "tools" / "transcribe.py"), "voice.mp3", "../script.txt"], cwd=AD)
-    run_cmd([sys.executable, str(ROOT / "tools" / "tighten.py")], cwd=AD)
+    # Transcribe per-chunk (ZERO skipped spans, exact 0.00s alignment!) & tighten
+    print("=== Step 2: Bulletproof Whisper align + silence tighten ===", flush=True)
+    from faster_whisper import WhisperModel
+    wm = WhisperModel("small.en", device="cpu", compute_type="int8")
 
+    tight_segs: list[dict] = []
+    norm_final: list[pathlib.Path] = []
+    cursor = 0.0
+    for i, ch_txt in enumerate(chunks):
+        np_w = cdir / f"n_{i:02d}.wav"
+        tr_w = cdir / f"t_{i:02d}.wav"
+        run_cmd([
+            "ffmpeg", "-y", "-v", "error", "-i", str(np_w),
+            "-af", "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.08,areverse",
+            "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(tr_w),
+        ])
+        cdur = probe_dur(tr_w)
+        if cdur < 0.5:
+            shutil.copy2(np_w, tr_w)
+            cdur = probe_dur(tr_w)
+        pcm = np.frombuffer(
+            subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(tr_w), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]),
+            np.float32,
+        )
+        segs_iter, _ = wm.transcribe(
+            pcm,
+            word_timestamps=True,
+            beam_size=5,
+            vad_filter=False,
+            condition_on_previous_text=False,
+            initial_prompt=ch_txt[:450],
+        )
+        ch_words: list[dict] = []
+        for sg in segs_iter:
+            if not sg.words:
+                continue
+            for w in sg.words:
+                wt = w.word.strip()
+                if wt:
+                    ch_words.append({"w": wt, "s": round(cursor + float(w.start), 3), "e": round(cursor + float(w.end), 3)})
+        if not ch_words:
+            raise RuntimeError(f"Whisper returned 0 words for chunk {i+1}!")
+        if ch_words[0]["s"] - cursor > 1.8:
+            print(f"  ! Chunk {i+1} first word late ({ch_words[0]['s']-cursor:.2f}s); retrying without prompt", flush=True)
+            segs_iter2, _ = wm.transcribe(pcm, word_timestamps=True, beam_size=5, vad_filter=False, condition_on_previous_text=False)
+            alt = []
+            for sg in segs_iter2:
+                for w in (sg.words or []):
+                    wt = w.word.strip()
+                    if wt:
+                        alt.append({"w": wt, "s": round(cursor + float(w.start), 3), "e": round(cursor + float(w.end), 3)})
+            if alt and alt[0]["s"] < ch_words[0]["s"]:
+                ch_words = alt
+        tight_segs.append({
+            "start": round(cursor, 3),
+            "end": round(cursor + cdur, 3),
+            "text": " ".join(x["w"] for x in ch_words),
+            "words": ch_words,
+        })
+        norm_final.append(tr_w)
+        print(f"  [Align {i+1:02d}/{len(chunks):02d}] {len(ch_words):3d}w | {cursor:6.2f}s -> {cursor+cdur:6.2f}s | first={ch_words[0]['w']!r}@{ch_words[0]['s']-cursor:.2f}s", flush=True)
+        cursor += cdur
+        if i < len(chunks) - 1:
+            gap_dur = 0.28
+            gw = cdir / f"fg_{i:02d}.wav"
+            run_cmd(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=mono", "-t", str(gap_dur), "-c:a", "pcm_s16le", str(gw)])
+            norm_final.append(gw)
+            cursor += gap_dur
+
+    c2 = cdir / "concat_tight.txt"
+    c2.write_text("\n".join(f"file '{p.resolve()}'" for p in norm_final) + "\n", encoding="utf-8")
     tight_wav = AD / "voice_tight.wav"
+    tmp_join = AD / "voice_join.wav"
+    run_cmd(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(c2), "-c:a", "pcm_s16le", str(tmp_join)])
+    run_cmd([
+        "ffmpeg", "-y", "-v", "error", "-i", str(tmp_join),
+        "-af", "loudnorm=I=-14:TP=-1.5:LRA=8",
+        "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(tight_wav),
+    ])
+    tmp_join.unlink(missing_ok=True)
+    run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(tight_wav), "-c:a", "libmp3lame", "-b:a", "192k", str(AD / "voice.mp3")])
+    (AD / "words_tight.json").write_text(json.dumps(tight_segs, indent=1), encoding="utf-8")
+    (AD / "words.json").write_text(json.dumps(tight_segs, indent=1), encoding="utf-8")
+
+    flat = [w for sg in tight_segs for w in sg["words"]]
+    if flat[0]["s"] > 1.5:
+        raise RuntimeError(f"Opening words skipped! First word starts at {flat[0]['s']:.2f}s")
+    max_gap = max((flat[j]["s"] - flat[j-1]["e"] for j in range(1, len(flat))), default=0.0)
+    print(f"  Aligned OK: {len(flat)} words | first={flat[0]['w']!r}@{flat[0]['s']:.2f}s | last={flat[-1]['w']!r}@{flat[-1]['e']:.2f}s | max_gap={max_gap:.2f}s", flush=True)
+
     dur = probe_dur(tight_wav)
     wc = len(script_text.split())
     wpm = wc / max(0.1, dur / 60.0)
     print(f"  Tightened: {dur:.2f}s ({dur/60:.2f} min) | {wpm:.1f} WPM", flush=True)
-
-    # Gentle speed lift if Kokoro lands under 162 WPM (cap 1.07x for naturalness)
-    if wpm < 162.0:
-        factor = min(1.07, 174.0 / wpm)
-        print(f"  Applying gentle atempo={factor:.3f} -> ~{wpm*factor:.1f} WPM", flush=True)
-        sped_mp3 = AD / "voice_sped.mp3"
-        run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(tight_wav), "-af", f"atempo={factor:.4f}", "-c:a", "libmp3lame", "-b:a", "192k", str(sped_mp3)])
-        shutil.copy2(sped_mp3, AD / "voice.mp3")
-        run_cmd([sys.executable, str(ROOT / "tools" / "transcribe.py"), "voice.mp3", "../script.txt"], cwd=AD)
-        shutil.copy2(AD / "words.json", AD / "words_tight.json")
-        run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(AD / "voice.mp3"), "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(tight_wav)])
-        dur = probe_dur(tight_wav)
-        print(f"  After pacing lift: {dur:.2f}s ({wc/(dur/60):.1f} WPM)", flush=True)
     return dur
 
 
@@ -420,36 +491,45 @@ def load_words() -> list[dict]:
             words.append({"w": f"2001{punct}", "s": raw[i]["s"], "e": raw[i + 1]["e"]})
             i += 2
             continue
+        if len(lows) >= 2 and raw[i]["w"].lower() in ("a", "p") and raw[i + 1]["w"].lower().startswith(".m"):
+            merged = f"{raw[i]['w']}{raw[i+1]['w']}"
+            words.append({"w": merged, "s": raw[i]["s"], "e": raw[i + 1]["e"]})
+            i += 2
+            continue
+        if len(lows) >= 2 and raw[i]["w"].isdigit() and raw[i + 1]["w"].lower() in ("a.m.", "a.m", "p.m.", "p.m"):
+            words.append({"w": f"{raw[i]['w']} {raw[i+1]['w']}", "s": raw[i]["s"], "e": raw[i + 1]["e"]})
+            i += 2
+            continue
         words.append(raw[i])
         i += 1
     return words
 
 
-def find_anchor(words: list[dict], phrase: str, after_t: float = 0.0, fallback: float | None = None) -> float:
+def find_anchor(words: list[dict], phrase: str, after_t: float = 0.0, fallback: float | None = None, max_jump: float = 48.0) -> float:
     toks = [norm_tok(x) for x in phrase.split() if norm_tok(x)]
     if not toks:
         return after_t if fallback is None else fallback
     normed = [norm_tok(w["w"]) for w in words]
-    # Exact consecutive match after_t
-    for i in range(len(normed) - len(toks) + 1):
-        if words[i]["s"] + 0.05 < after_t:
+    for n_req in (len(toks), min(3, len(toks)), min(2, len(toks))):
+        if n_req < 2:
             continue
-        if normed[i:i + len(toks)] == toks:
-            return words[i]["s"]
-    # Partial match (first 2 tokens)
-    if len(toks) >= 2:
-        for i in range(len(normed) - 1):
+        for i in range(len(normed) - n_req + 1):
             if words[i]["s"] + 0.05 < after_t:
                 continue
-            if normed[i:i + 2] == toks[:2]:
+            if words[i]["s"] - after_t > max_jump:
+                break
+            if normed[i:i + n_req] == toks[:n_req]:
                 return words[i]["s"]
-    # Single first token fallback
-    for i in range(len(normed)):
-        if words[i]["s"] + 0.05 < after_t:
+    for n_req in (len(toks), min(3, len(toks)), min(2, len(toks))):
+        if n_req < 2:
             continue
-        if normed[i] == toks[0]:
-            return words[i]["s"]
-    return after_t if fallback is None else fallback
+        for i in range(len(normed) - n_req + 1):
+            if words[i]["s"] + 0.05 < after_t:
+                continue
+            if normed[i:i + n_req] == toks[:n_req]:
+                print(f"  ! WARN anchor {phrase!r} matched late at {words[i]['s']:.2f}s (after {after_t:.2f}s)", flush=True)
+                return words[i]["s"]
+    raise RuntimeError(f"Anchor NOT found safely for {phrase!r} after {after_t:.2f}s! Check transcript alignment.")
 
 
 def find_anchor_end(words: list[dict], phrase: str, after_t: float = 0.0, fallback: float | None = None) -> float:
@@ -1129,8 +1209,51 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
 </html>"""
     (COMP / "scenes.html").write_text(scenes_html, encoding="utf-8")
 
-    # Build PIL-verified verbatim lower bold captions (<=5 words, <=32 chars, <=1600px, 0 overlap)
+    # Log exact timeline & HARD-ASSERT critical beats aren't drifted!
+    tl_lines = [f"{b['id']:16s} | {b['s']:6.2f}s -> {b['e']:6.2f}s ({b['e']-b['s']:5.2f}s) | {b['kind']}" for b in expanded]
+    (V / "scene_timeline.txt").write_text("\n".join(tl_lines) + "\n", encoding="utf-8")
+    print("=== Scene Timeline (Hard-checked) ===", flush=True)
+    for ln in tl_lines:
+        print(" ", ln, flush=True)
+    m1_end = next(b["e"] for b in expanded if b["id"] == "m1_inbox")
+    if m1_end > 28.0:
+        raise RuntimeError(f"HARD ASSERT FAIL: m1_inbox ended too late ({m1_end:.2f}s > 28s)!")
+    m4_s = next(b["s"] for b in expanded if b["id"] == "m4_paper")
+    if not (85.0 <= m4_s <= 170.0):
+        raise RuntimeError(f"HARD ASSERT FAIL: m4_paper out of range ({m4_s:.2f}s)!")
+
+    # Build PIL-verified verbatim lower bold captions
     build_captions(words, hide_caps, total_dur)
+
+    # Save 16 exact storyboard target frames for the mandatory GitHub approval gate!
+    sb_picks: list[dict] = []
+    key_specs = [
+        ("m1_inbox", "abs", min(max(2.6, t_tuesday - 0.55), 10.0), "M1 · 9 Good Pings"),
+        ("m1_inbox", "abs", min(t_tuesday + 1.5, m1_end - 0.5), "M1 · 1 Bad Note"),
+        ("b_read4", "frac", 0.50, "B · Tuesday 4:15 PM"),
+        ("m2_sub_hook", "frac", 0.72, "M2 · White Subscribe"),
+        ("b_fridin", "frac", 0.50, "B · Friday Dinner"),
+        ("m3_weather", "frac", 0.78, "M3 · Weather vs Camp"),
+        ("m4_paper", "frac", 0.78, "M4 · Baumeister 2001"),
+        ("m5_alarm", "frac", 0.80, "M5 · Threat Alarm"),
+        ("m6_career", "frac", 0.82, "M6 · Career Shrink"),
+        ("b_rent", "frac", 0.65, "P · Don't Pay Rent"),
+        ("m7_split", "frac", 0.82, "M7 · Fact vs Story"),
+        ("m8_timer", "frac", 0.82, "M8 · 10-Min Rule"),
+        ("b_close_lap", "frac", 0.50, "B · Laptop Closed"),
+        ("m9_chat", "frac", 0.85, "M9 · Plain Question"),
+        ("m10_recap", "frac", 0.85, "M10 · 3-Step Recap"),
+        ("m11_outro", "frac", 0.70, "M11 · White Outro"),
+    ]
+    for kid, mode, val, lbl in key_specs:
+        match = next((b for b in expanded if b["id"] == kid or b["id"] == f"{kid}_0"), None)
+        if not match:
+            continue
+        ts = float(val) if mode == "abs" else (match["s"] + (match["e"] - match["s"]) * float(val))
+        ts = round(min(total_dur - 0.25, max(0.15, ts)), 2)
+        words_near = " ".join(w["w"] for w in words if ts - 0.8 <= w["s"] <= ts + 2.2)[:48]
+        sb_picks.append({"id": kid, "label": lbl, "t": ts, "words": words_near})
+    (V / "storyboard_picks.json").write_text(json.dumps(sb_picks, indent=2), encoding="utf-8")
 
     # Write root index.html
     index_html = f"""<!doctype html>
