@@ -1,0 +1,147 @@
+name: Cloud Step 2 v4 - Render Approved Human Editor Final
+
+on:
+  push:
+    tags:
+      - "approve-bc4-*"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      parts_json: ${{ steps.m.outputs.parts_json }}
+      parts_count: ${{ steps.m.outputs.parts_count }}
+      slug: ${{ steps.m.outputs.slug }}
+      mp4_name: ${{ steps.m.outputs.mp4_name }}
+      title: ${{ steps.m.outputs.title }}
+      duration_sec: ${{ steps.m.outputs.duration_sec }}
+      words: ${{ steps.m.outputs.words }}
+      step1_run_id: ${{ steps.m.outputs.step1_run_id }}
+    steps:
+      - id: m
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, urllib.request
+          repo, tok = os.environ["REPO"], os.environ["GH_TOKEN"]
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts?name=bundle-bc4&per_page=10", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
+          arts = [a for a in json.loads(urllib.request.urlopen(req).read().decode("utf-8")).get("artifacts", []) if not a.get("expired")]
+          if not arts:
+              raise SystemExit("No bundle-bc4 artifact found!")
+          run_id = str(sorted(arts, key=lambda a: a["created_at"], reverse=True)[0]["workflow_run"]["id"])
+          subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", "bundle-bc4", "-D", "/tmp/meta_dl"], check=True)
+          m = json.load(open("/tmp/meta_dl/meta.json", encoding="utf-8"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"parts_json={json.dumps([p['index'] for p in m['parts']])}\n")
+              fh.write(f"parts_count={len(m['parts'])}\n")
+              fh.write(f"slug={m['slug']}\nmp4_name={m['mp4_name']}\ntitle={m['title']}\n")
+              fh.write(f"duration_sec={m['duration_sec']}\nwords={m['words']}\nstep1_run_id={run_id}\n")
+          PY
+
+  render-part:
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        part: ${{ fromJson(needs.meta.outputs.parts_json) }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          timeout 180 npm install -g hyperframes@0.8.226 --no-audit --no-fund --loglevel=error
+          CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          if [ -z "$CHROME" ]; then sudo apt-get install -y -qq chromium-browser || true; CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true); fi
+          echo "HYPERFRAMES_BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
+        run: gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4" -D work
+      - run: |
+          read -r START END <<< "$(python3 -c "import json; p=[x for x in json.load(open('work/meta.json'))['parts'] if x['index']==${{ matrix.part }}][0]; print(p['start'], p['end'])")"
+          mkdir -p parts_out
+          hyperframes render work/project --fps 30 --sdr -q standard --start "$START" --end "$END" -o "parts_out/raw_${{ matrix.part }}.mp4"
+          ffmpeg -y -v error -i "parts_out/raw_${{ matrix.part }}.mp4" -an -c:v copy "parts_out/part_${{ matrix.part }}.mp4"
+          rm -f "parts_out/raw_${{ matrix.part }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: part-bc4-${{ github.run_number }}-${{ matrix.part }}
+          path: parts_out/part_${{ matrix.part }}.mp4
+          retention-days: 1
+
+  merge-and-publish:
+    needs: [meta, render-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-whisper-kokoro-v1
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q faster-whisper==1.2.1 numpy
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
+        run: |
+          mkdir -p work parts_in
+          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4" -D work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: part-bc4-${{ github.run_number }}-*
+          path: parts_in
+          merge-multiple: true
+      - run: |
+          MP4_NAME="${{ needs.meta.outputs.mp4_name }}"
+          OUT_MP4="work/renders/${MP4_NAME}"
+          mkdir -p work/renders
+          python3 - <<'PY'
+          import pathlib, re
+          files = sorted(pathlib.Path("parts_in").glob("part_*.mp4"), key=lambda p: int(re.search(r"(\d+)", p.stem).group(1)))
+          pathlib.Path("concat.txt").write_text("\n".join(f"file '{f.resolve()}'" for f in files) + "\n", encoding="utf-8")
+          PY
+          if ! ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:v copy video_only.mp4; then
+            ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p video_only.mp4
+          fi
+          ffmpeg -y -v error -i video_only.mp4 -i work/audio_build/final_master.m4a -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -movflags +faststart -shortest "$OUT_MP4"
+          STEP=$(python3 -c "print(max(1.0, float('${{ needs.meta.outputs.duration_sec }}') / 8.5))")
+          ffmpeg -y -v error -i "$OUT_MP4" -vf "fps=1/${STEP},scale=640:360,tile=4x2:padding=6:margin=6:color=#0E0F12" -frames:v 1 "work/renders/preview_grid.jpg" || true
+          python tools/edit_kit/final_check.py work "$OUT_MP4" | tee /tmp/final_check.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NO: ${{ github.run_number }}
+          REPO: ${{ github.repository }}
+          MP4_NAME: ${{ needs.meta.outputs.mp4_name }}
+          SLUG: ${{ needs.meta.outputs.slug }}
+          TITLE: ${{ needs.meta.outputs.title }}
+          DUR: ${{ needs.meta.outputs.duration_sec }}
+          WC: ${{ needs.meta.outputs.words }}
+          PARTS_N: ${{ needs.meta.outputs.parts_count }}
+        run: |
+          TAG="cloud-${SLUG}-v4-${RUN_NO}"
+          BASE="https://github.com/${REPO}/releases/download/${TAG}"
+          WATCH=$(TAG="$TAG" BASE="$BASE" REPO="$REPO" MP4="$MP4_NAME" TITLE="$TITLE" python3 - <<'PY'
+          import os, urllib.parse
+          o, n = os.environ["REPO"].split("/", 1); b = os.environ["BASE"]; m = os.environ["MP4"]
+          print("https://" + o + ".github.io/" + n + "/?" + urllib.parse.urlencode({"tag": os.environ["TAG"], "title": os.environ["TITLE"], "src": b+"/"+m, "thumb": b+"/thumbnail.png", "script": b+"/script.txt", "shorts": b+"/shorts.md"}))
+          PY
+          )
+          CHECK=$(cat /tmp/final_check.txt)
+          printf "## %s (v4 — Human Editor)\n\n- **Channel:** Dr tahira Rubab (\`@Psychology-dr-tahira\` · 33 → 34 subs live)\n- **Duration:** %ss · **Voice:** \`am_michael\` (-14 LUFS) · **Music:** *Blue Paint* (-31 dB under speech)\n- **▶ Watch Online:** [Open Watch Player](%s)\n- **Direct MP4:** [%s](%s/%s)\n\n![Thumbnail](%s/thumbnail.png)\n\n![Preview Grid](%s/preview_grid.jpg)\n\n### Audio Check\n\`\`\`\n%s\n\`\`\`\n" "$TITLE" "$DUR" "$WATCH" "$MP4_NAME" "$BASE" "$MP4_NAME" "$BASE" "$BASE" "$CHECK" > /tmp/notes.md
+          gh release create "$TAG" "work/renders/${MP4_NAME}" "work/renders/thumbnail.png" "work/renders/preview_grid.jpg" "work/script.txt" "work/shorts.md" "work/YOUTUBE_UPLOAD.txt" --title "v4 FINAL: ${TITLE} (#${RUN_NO})" --notes-file /tmp/notes.md
