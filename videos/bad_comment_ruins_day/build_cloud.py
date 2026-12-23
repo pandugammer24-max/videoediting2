@@ -150,8 +150,8 @@ def build_voice(script_text: str) -> float:
     cdir.mkdir(parents=True, exist_ok=True)
     hf_bin = find_hf_bin()
 
-    tts_text = prepare_tts_text(script_text)
-    chunks = chunk_script(tts_text, max_words=105)
+    script_chunks = chunk_script(script_text, max_words=102)
+    chunks = [prepare_tts_text(sc) for sc in script_chunks]
     print(f"=== Step 1: Kokoro am_michael TTS ({len(script_text.split())} words -> {len(chunks)} chunks) ===", flush=True)
     norm_wavs: list[pathlib.Path] = []
     for i, ch in enumerate(chunks):
@@ -189,13 +189,66 @@ def build_voice(script_text: str) -> float:
 
     # Transcribe per-chunk (ZERO skipped spans, exact 0.00s alignment!) & tighten
     print("=== Step 2: Bulletproof Whisper align + silence tighten ===", flush=True)
+    import difflib
     from faster_whisper import WhisperModel
     wm = WhisperModel("small.en", device="cpu", compute_type="int8")
+
+    def _align_to_script(raw_words: list[dict], expected_text: str, t_start: float, t_end: float) -> list[dict]:
+        """Force-align real script tokens onto Whisper timestamps so 0 words can ever be skipped or hallucinated."""
+        exp_tokens = [tok for tok in expected_text.split() if tok.strip()]
+        n_exp = len(exp_tokens)
+        dur = max(0.2, t_end - t_start)
+        if not raw_words:
+            # Uniform proportional fallback by character length inside exact chunk WAV bounds
+            weights = [max(2, len(norm_tok(x))) for x in exp_tokens]
+            tot_w = sum(weights)
+            acc = t_start
+            res = []
+            for tok, wt in zip(exp_tokens, weights):
+                wd = dur * (wt / tot_w)
+                res.append({"w": tok, "s": round(acc, 3), "e": round(acc + wd, 3)})
+                acc += wd
+            return res
+        exp_n = [norm_tok(x) for x in exp_tokens]
+        raw_n = [norm_tok(x["w"]) for x in raw_words]
+        sm = difflib.SequenceMatcher(None, exp_n, raw_n, autojunk=False)
+        mapped: list[tuple[float, float] | None] = [None] * n_exp
+        for a, b, size in sm.get_matching_blocks():
+            for k in range(size):
+                mapped[a + k] = (float(raw_words[b + k]["s"]), float(raw_words[b + k]["e"]))
+        # Interpolate any unmatched tokens smoothly between neighboring matched anchors!
+        i = 0
+        while i < n_exp:
+            if mapped[i] is not None:
+                i += 1
+                continue
+            j = i
+            while j < n_exp and mapped[j] is None:
+                j += 1
+            left_t = mapped[i - 1][1] if i > 0 and mapped[i - 1] is not None else t_start
+            right_t = mapped[j][0] if j < n_exp and mapped[j] is not None else t_end
+            if right_t <= left_t:
+                right_t = min(t_end, left_t + 0.08 * (j - i))
+            span = max(0.05, right_t - left_t)
+            weights = [max(2, len(norm_tok(exp_tokens[m]))) for m in range(i, j)]
+            tw = sum(weights)
+            cur_t = left_t
+            for m, wt in zip(range(i, j), weights):
+                wd = span * (wt / tw)
+                mapped[m] = (cur_t, cur_t + wd)
+                cur_t += wd
+            i = j
+        out = []
+        for tok, (s0, e0) in zip(exp_tokens, mapped):  # type: ignore[misc]
+            s_cl = max(t_start, min(t_end - 0.02, float(s0)))
+            e_cl = max(s_cl + 0.04, min(t_end, float(e0)))
+            out.append({"w": tok, "s": round(s_cl, 3), "e": round(e_cl, 3)})
+        return out
 
     tight_segs: list[dict] = []
     norm_final: list[pathlib.Path] = []
     cursor = 0.0
-    for i, ch_txt in enumerate(chunks):
+    for i, (ch_txt, disp_txt) in enumerate(zip(chunks, script_chunks)):
         np_w = cdir / f"n_{i:02d}.wav"
         tr_w = cdir / f"t_{i:02d}.wav"
         run_cmd([
@@ -211,35 +264,31 @@ def build_voice(script_text: str) -> float:
             subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(tr_w), "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]),
             np.float32,
         )
-        segs_iter, _ = wm.transcribe(
-            pcm,
-            word_timestamps=True,
-            beam_size=5,
-            vad_filter=False,
-            condition_on_previous_text=False,
-            initial_prompt=ch_txt[:450],
-        )
-        ch_words: list[dict] = []
-        for sg in segs_iter:
-            if not sg.words:
-                continue
-            for w in sg.words:
-                wt = w.word.strip()
-                if wt:
-                    ch_words.append({"w": wt, "s": round(cursor + float(w.start), 3), "e": round(cursor + float(w.end), 3)})
-        if not ch_words:
-            raise RuntimeError(f"Whisper returned 0 words for chunk {i+1}!")
-        if ch_words[0]["s"] - cursor > 1.8:
-            print(f"  ! Chunk {i+1} first word late ({ch_words[0]['s']-cursor:.2f}s); retrying without prompt", flush=True)
-            segs_iter2, _ = wm.transcribe(pcm, word_timestamps=True, beam_size=5, vad_filter=False, condition_on_previous_text=False)
-            alt = []
-            for sg in segs_iter2:
+        # NO initial_prompt (stops Whisper skipping opening lines or hallucinating!)
+        raw_words: list[dict] = []
+        exp_wc = len(disp_txt.split())
+        for attempt_cfg in (
+            {"beam_size": 5, "temperature": 0.0},
+            {"beam_size": 1, "temperature": 0.0},
+        ):
+            segs_iter, _ = wm.transcribe(
+                pcm,
+                word_timestamps=True,
+                vad_filter=False,
+                condition_on_previous_text=True,
+                **attempt_cfg,
+            )
+            cand: list[dict] = []
+            for sg in segs_iter:
                 for w in (sg.words or []):
                     wt = w.word.strip()
                     if wt:
-                        alt.append({"w": wt, "s": round(cursor + float(w.start), 3), "e": round(cursor + float(w.end), 3)})
-            if alt and alt[0]["s"] < ch_words[0]["s"]:
-                ch_words = alt
+                        cand.append({"w": wt, "s": cursor + float(w.start), "e": cursor + float(w.end)})
+            if len(cand) > len(raw_words):
+                raw_words = cand
+            if len(raw_words) >= int(exp_wc * 0.78):
+                break
+        ch_words = _align_to_script(raw_words, disp_txt, cursor, cursor + cdur)
         tight_segs.append({
             "start": round(cursor, 3),
             "end": round(cursor + cdur, 3),
@@ -247,7 +296,8 @@ def build_voice(script_text: str) -> float:
             "words": ch_words,
         })
         norm_final.append(tr_w)
-        print(f"  [Align {i+1:02d}/{len(chunks):02d}] {len(ch_words):3d}w | {cursor:6.2f}s -> {cursor+cdur:6.2f}s | first={ch_words[0]['w']!r}@{ch_words[0]['s']-cursor:.2f}s", flush=True)
+        pct = 100.0 * len(raw_words) / max(1, exp_wc)
+        print(f"  [Align {i+1:02d}/{len(chunks):02d}] raw={len(raw_words):3d}/{exp_wc:3d} ({pct:4.0f}%) | {cursor:6.2f}s -> {cursor+cdur:6.2f}s | first={ch_words[0]['w']!r}@{ch_words[0]['s']-cursor:.2f}s", flush=True)
         cursor += cdur
         if i < len(chunks) - 1:
             gap_dur = 0.28
