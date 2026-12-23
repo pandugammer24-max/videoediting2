@@ -1597,10 +1597,10 @@ def make_local_storyboard() -> None:
     print(f"=== Step 6: Capturing {len(picks)} local storyboard stills (lightweight, NO full MP4 render) ===", flush=True)
     for idx, pk in enumerate(picks):
         t0 = float(pk["t"])
-        t1 = round(t0 + 0.08, 3)
+        t1 = round(t0 + 0.16, 3)
         clip_mp4 = fr_dir / f"f_{idx:02d}.mp4"
         png = fr_dir / f"f_{idx:02d}.png"
-        run_cmd([hf_bin, "render", str(PROJ), "--fps", "15", "--sdr", "-q", "draft", "--start", str(t0), "--end", str(t1), "-o", str(clip_mp4)])
+        run_cmd([hf_bin, "render", str(PROJ), "--fps", "25", "--sdr", "-q", "draft", "--start", str(t0), "--end", str(t1), "-o", str(clip_mp4)])
         run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(clip_mp4), "-frames:v", "1", str(png)])
         clip_mp4.unlink(missing_ok=True)
         im = Image.open(png).convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)

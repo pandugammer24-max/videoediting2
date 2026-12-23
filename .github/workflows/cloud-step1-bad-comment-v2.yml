@@ -80,12 +80,12 @@ jobs:
 
           for idx, pk in enumerate(picks):
               t0 = float(pk["t"])
-              t1 = round(t0 + 0.08, 3)
+              t1 = round(t0 + 0.16, 3)
               clip_mp4 = pathlib.Path(f"/tmp/sb_frames/f_{idx:02d}.mp4")
               png = pathlib.Path(f"/tmp/sb_frames/f_{idx:02d}.png")
               subprocess.run([
                   "hyperframes", "render", str(vdir / "project"),
-                  "--fps", "15", "--sdr", "-q", "draft",
+                  "--fps", "25", "--sdr", "-q", "draft",
                   "--start", str(t0), "--end", str(t1),
                   "-o", str(clip_mp4),
               ], check=True)
