@@ -1,9 +1,9 @@
-name: Cloud Step 2 - Render Approved Bad Comment v2
+name: Cloud Step 2 v3 - Render Approved Clean Bundle
 
 on:
   push:
     tags:
-      - "approve-bc2-*"
+      - "approve-bc3-*"
 
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
       words: ${{ steps.m.outputs.words }}
       step1_run_id: ${{ steps.m.outputs.step1_run_id }}
     steps:
-      - name: Locate latest successful Step 1 run & bundle-bc2
+      - name: Locate latest bundle-bc3
         id: m
         env:
           GH_TOKEN: ${{ github.token }}
@@ -33,17 +33,16 @@ jobs:
           repo = os.environ["REPO"]
           tok = os.environ["GH_TOKEN"]
           req = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/actions/artifacts?name=bundle-bc2&per_page=10",
+              f"https://api.github.com/repos/{repo}/actions/artifacts?name=bundle-bc3&per_page=10",
               headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
           )
           data = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
           arts = [a for a in data.get("artifacts", []) if not a.get("expired")]
           if not arts:
-              raise SystemExit("No non-expired bundle-bc2 artifact found! Re-run Step 1.")
+              raise SystemExit("No bundle-bc3 artifact found!")
           art = sorted(arts, key=lambda a: a["created_at"], reverse=True)[0]
           run_id = str(art["workflow_run"]["id"])
-          print("Using bundle-bc2 from Step 1 run:", run_id)
-          subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", "bundle-bc2", "-D", "/tmp/meta_dl"], check=True)
+          subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", "bundle-bc3", "-D", "/tmp/meta_dl"], check=True)
           m = json.load(open("/tmp/meta_dl/meta.json", encoding="utf-8"))
           idxs = [p["index"] for p in m["parts"]]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
@@ -66,11 +65,9 @@ jobs:
       matrix:
         part: ${{ fromJson(needs.meta.outputs.parts_json) }}
     steps:
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
-
       - name: Install FFmpeg & HyperFrames CLI
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
@@ -81,27 +78,22 @@ jobs:
             CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
           fi
           echo "HYPERFRAMES_BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
-
-      - name: Download approved bundle-bc2
+      - name: Download bundle-bc3
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
-        run: |
-          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc2" -D work
-
-      - name: Render part ${{ matrix.part }} (video-only)
+        run: gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc3" -D work
+      - name: Render part ${{ matrix.part }}
         run: |
           read -r START END <<< "$(python3 -c "import json; p=[x for x in json.load(open('work/meta.json'))['parts'] if x['index']==${{ matrix.part }}][0]; print(p['start'], p['end'])")"
           mkdir -p parts_out
           hyperframes render work/project --fps 30 --sdr -q standard --start "$START" --end "$END" -o "parts_out/raw_${{ matrix.part }}.mp4"
           ffmpeg -y -v error -i "parts_out/raw_${{ matrix.part }}.mp4" -an -c:v copy "parts_out/part_${{ matrix.part }}.mp4"
           rm -f "parts_out/raw_${{ matrix.part }}.mp4"
-
-      - name: Upload part ${{ matrix.part }}
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: part-bc2-${{ github.run_number }}-${{ matrix.part }}
+          name: part-bc3-${{ github.run_number }}-${{ matrix.part }}
           path: parts_out/part_${{ matrix.part }}.mp4
           retention-days: 1
 
@@ -110,39 +102,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout branch (for final_check.py)
-        uses: actions/checkout@v4
-
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Cache Whisper model
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface/hub
           key: hf-whisper-kokoro-v1
-
       - name: Install FFmpeg & check deps
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -q faster-whisper==1.2.1 numpy
-
-      - name: Download approved bundle & all 6 parts
+      - name: Download bundle-bc3 & all 6 parts
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
         run: |
           mkdir -p work parts_in
-          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc2" -D work
+          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc3" -D work
       - uses: actions/download-artifact@v4
         with:
-          pattern: part-bc2-${{ github.run_number }}-*
+          pattern: part-bc3-${{ github.run_number }}-*
           path: parts_in
           merge-multiple: true
-
       - name: Concat frame-exact & mux broadcast audio (-14 LUFS)
         run: |
           MP4_NAME="${{ needs.meta.outputs.mp4_name }}"
@@ -159,7 +143,6 @@ jobs:
           ffmpeg -y -v error -i video_only.mp4 -i work/audio_build/final_master.m4a \
             -map 0:v:0 -map 1:a:0 -c:v copy -c:a copy -movflags +faststart -shortest "$OUT_MP4"
           ls -lh "$OUT_MP4"
-
       - name: Generate 8-frame visual preview sheet
         run: |
           MP4_NAME="${{ needs.meta.outputs.mp4_name }}"
@@ -168,13 +151,11 @@ jobs:
           ffmpeg -y -v error -i "work/renders/${MP4_NAME}" \
             -vf "fps=1/${STEP},scale=640:360,tile=4x2:padding=6:margin=6:color=#111216" \
             -frames:v 1 "work/renders/preview_grid.jpg" || true
-
       - name: Audio & Loudness self-check
         run: |
           MP4_NAME="${{ needs.meta.outputs.mp4_name }}"
           python tools/edit_kit/final_check.py work "work/renders/${MP4_NAME}" | tee /tmp/final_check.txt
-
-      - name: Publish direct MP4 v2 on GitHub Release (NO ZIP)
+      - name: Publish final direct MP4 on GitHub Release (NO ZIP)
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_NO: ${{ github.run_number }}
@@ -186,7 +167,7 @@ jobs:
           WC: ${{ needs.meta.outputs.words }}
           PARTS_N: ${{ needs.meta.outputs.parts_count }}
         run: |
-          TAG="cloud-${SLUG}-v2-${RUN_NO}"
+          TAG="cloud-${SLUG}-final-${RUN_NO}"
           BASE_DL="https://github.com/${REPO}/releases/download/${TAG}"
           RELEASE_DL="${BASE_DL}/${MP4_NAME}"
           THUMB_URL="${BASE_DL}/thumbnail.png"
@@ -209,7 +190,7 @@ jobs:
           )
           CHECK=$(cat /tmp/final_check.txt)
           {
-            echo "## ${TITLE} (v2 — Storyboard Approved)"
+            echo "## ${TITLE} (FINAL — Clean Storyboard Approved)"
             echo ""
             echo "- **Channel:** Dr tahira Rubab (\`@Psychology-dr-tahira\` · Everyday Psychology)"
             echo "- **Duration:** ${DUR}s  ·  **Words:** ${WC}  ·  **Parallel runners:** ${PARTS_N}  ·  **Voice:** \`am_michael\`"
@@ -228,16 +209,7 @@ jobs:
             echo "$CHECK"
             echo "\`\`\`"
           } > /tmp/release_notes.md
-
-          ASSETS=(
-            "work/renders/${MP4_NAME}"
-            "work/renders/thumbnail.png"
-            "work/script.txt"
-            "work/shorts.md"
-            "work/YOUTUBE_UPLOAD.txt"
-          )
+          ASSETS=("work/renders/${MP4_NAME}" "work/renders/thumbnail.png" "work/script.txt" "work/shorts.md" "work/YOUTUBE_UPLOAD.txt")
           if [ -f "work/renders/preview_grid.jpg" ]; then ASSETS+=("work/renders/preview_grid.jpg"); fi
-          gh release create "$TAG" "${ASSETS[@]}" \
-            --title "Cloud Render v2 #${RUN_NO}: ${TITLE}" \
-            --notes-file /tmp/release_notes.md
+          gh release create "$TAG" "${ASSETS[@]}" --title "FINAL: ${TITLE} (#${RUN_NO})" --notes-file /tmp/release_notes.md
           cat /tmp/release_notes.md >> "$GITHUB_STEP_SUMMARY"

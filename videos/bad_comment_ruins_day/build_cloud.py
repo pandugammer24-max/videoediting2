@@ -888,13 +888,11 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
 
         if kind == "broll":
             mv = pl["mv"]
-            hud_html = f'<div id="{bid}-hud" class="hud-tl">{esc(pl["hud"])}</div>' if pl.get("hud") else ""
             scene_divs.append(f'''
             <div id="{bid}" class="scene">
               <div class="broll-frame">
                 <img id="{bid}-img" class="broll-img" src="assets/img/{pl["img"]}.jpg" />
-                <div class="broll-vig" style="background:linear-gradient(180deg,rgba(10,12,18,0.28) 0%,rgba(10,12,18,0.08) 45%,rgba(10,12,18,0.72) 100%);"></div>
-                {hud_html}
+                <div class="broll-vig" style="background:linear-gradient(180deg,rgba(10,12,18,0.18) 0%,rgba(10,12,18,0.06) 50%,rgba(10,12,18,0.68) 100%);"></div>
               </div>
             </div>''')
             if mv == "zoom_in":
@@ -905,8 +903,6 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
                 tl.append(f'tl.fromTo("#{bid}-img",{{scale:1.10,x:-38,y:0}},{{scale:1.10,x:38,y:0,duration:{dur:.3f},ease:"none",immediateRender:false}},{t0:.3f});')
             else:
                 tl.append(f'tl.fromTo("#{bid}-img",{{scale:1.10,x:38,y:0}},{{scale:1.10,x:-38,y:0,duration:{dur:.3f},ease:"none",immediateRender:false}},{t0:.3f});')
-            if pl.get("hud"):
-                tl.append(f'tl.fromTo("#{bid}-hud",{{y:-18,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out",immediateRender:false}},{t0+0.12:.3f});')
             sfx_cues.append({"t": t0 + 0.02, "file": "whoosh.wav", "gain": 0.07})
 
         elif kind == "punch":
@@ -926,6 +922,7 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t0 + 0.06, "file": "hit.wav", "gain": 0.16})
 
         elif kind == "m1_inbox":
+            hide_caps.append((t0, t1))
             t_tue = max(t0 + 2.8, min(t1 - 2.0, pl["t_tue"]))
             t_van = max(t_tue + 0.8, min(t1 - 0.8, pl["t_van"]))
             good_msgs = [
@@ -940,26 +937,25 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
                 ("HR · Elena", "Awesome feedback from the call."),
             ]
             rows_html = "".join(
-                f'<div id="m1-r-{k}" class="m1-good" style="display:flex;align-items:center;justify-content:space-between;padding:12px 22px;border-radius:14px;background:rgba(34,197,94,0.08);border:1px solid rgba(34,197,94,0.28);opacity:0;">'
+                f'<div id="m1-r-{k}" class="m1-good" style="display:flex;align-items:center;justify-content:space-between;padding:15px 26px;border-radius:14px;background:rgba(34,197,94,0.08);border:1px solid rgba(34,197,94,0.28);opacity:0;">'
                 f'<div style="display:flex;align-items:center;gap:14px;"><span style="width:10px;height:10px;border-radius:999px;background:#22C55E;display:inline-block;"></span>'
-                f'<span style="font-family:Inter,sans-serif;font-weight:700;font-size:19px;color:#F4F4F2;">{esc(snd)}</span>'
-                f'<span style="font-family:Inter,sans-serif;font-weight:500;font-size:19px;color:#94A3B8;">{esc(txt)}</span></div>'
-                f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:14px;color:#4ADE80;">+1 GOOD</span></div>'
+                f'<span style="font-family:Inter,sans-serif;font-weight:700;font-size:21px;color:#F4F4F2;">{esc(snd)}</span>'
+                f'<span style="font-family:Inter,sans-serif;font-weight:500;font-size:21px;color:#94A3B8;">{esc(txt)}</span></div>'
+                f'<span style="font-family:\'JetBrains Mono\',monospace;font-size:15px;color:#4ADE80;">+1 GOOD</span></div>'
                 for k, (snd, txt) in enumerate(good_msgs)
             )
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:52px;left:50%;transform:translateX(-50%);font-family:'JetBrains Mono',monospace;font-size:19px;letter-spacing:0.18em;color:#38BDF8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.40);padding:10px 26px;border-radius:999px;">WORK INBOX · THIS WEEK</div>
-              <div id="m1-good-list" style="position:absolute;left:220px;right:220px;top:126px;display:flex;flex-direction:column;gap:9px;">
+              <div id="m1-good-list" style="position:absolute;left:220px;right:220px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:11px;">
                 {rows_html}
               </div>
-              <div id="m1-bad" style="position:absolute;left:260px;right:260px;top:290px;padding:42px 50px;border-radius:26px;background:rgba(24,18,22,0.97);border:2px solid #EF4444;box-shadow:0 36px 90px rgba(0,0,0,0.75), 0 0 60px rgba(239,68,68,0.22);opacity:0;">
+              <div id="m1-bad" style="position:absolute;left:260px;right:260px;top:50%;transform:translateY(-50%);padding:48px 56px;border-radius:26px;background:rgba(24,18,22,0.97);border:2px solid #EF4444;box-shadow:0 36px 90px rgba(0,0,0,0.75), 0 0 60px rgba(239,68,68,0.22);opacity:0;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
                   <div style="font-family:'JetBrains Mono',monospace;font-size:18px;letter-spacing:0.14em;color:#FCA5A5;">TUESDAY · 4:15 PM · 1 NEW MESSAGE</div>
                   <div style="font-family:'JetBrains Mono',monospace;font-size:16px;color:#EF4444;background:rgba(239,68,68,0.16);padding:6px 14px;border-radius:999px;">UNREAD</div>
                 </div>
-                <div style="font-family:Inter,sans-serif;font-weight:700;font-size:48px;color:#F4F4F2;letter-spacing:-0.02em;line-height:1.22;">“Not quite working.<br/>Can we rethink this?”</div>
+                <div style="font-family:Inter,sans-serif;font-weight:700;font-size:52px;color:#F4F4F2;letter-spacing:-0.02em;line-height:1.22;">“Not quite working.<br/>Can we rethink this?”</div>
               </div>
             </div>''')
             for k in range(len(good_msgs)):
@@ -980,12 +976,12 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t0 + min(2.05, dur * 0.42) + 0.25, "file": "ding.wav", "gain": 0.20})
 
         elif kind == "m3_weather":
+            hide_caps.append((t0, t1))
             t_camp = max(t0 + 1.2, min(t1 - 1.5, pl["t_camp"]))
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:76px;left:0;right:0;text-align:center;font-family:Montserrat,sans-serif;font-weight:900;font-size:60px;color:#F4F4F2;letter-spacing:-0.02em;">PASSING WEATHER <span style="color:#38BDF8;">vs</span> SETS UP CAMP</div>
-              <div style="position:absolute;left:150px;right:150px;top:248px;height:185px;border-radius:22px;background:rgba(56,189,248,0.05);border:1px solid rgba(56,189,248,0.22);overflow:hidden;">
+              <div style="position:absolute;left:150px;right:150px;top:255px;height:210px;border-radius:22px;background:rgba(56,189,248,0.05);border:1px solid rgba(56,189,248,0.22);overflow:hidden;">
                 <div style="position:absolute;top:20px;left:28px;font-family:'JetBrains Mono',monospace;font-size:16px;color:#38BDF8;letter-spacing:0.14em;">GOOD MOMENTS · DRIFT RIGHT PAST</div>
                 <div id="m3-g1" style="position:absolute;top:76px;left:80px;padding:18px 28px;border-radius:14px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);font-family:Inter,sans-serif;font-weight:700;font-size:24px;color:#E0F2FE;">Client thank-you</div>
                 <div id="m3-g2" style="position:absolute;top:76px;left:380px;padding:18px 28px;border-radius:14px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);font-family:Inter,sans-serif;font-weight:700;font-size:24px;color:#E0F2FE;">2 hours laughing</div>
@@ -1010,10 +1006,11 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t_camp, "file": "hit.wav", "gain": 0.16})
 
         elif kind == "m4_paper":
+            hide_caps.append((t0, t1))
             # Crisp WHITE Editorial Research Article — Baumeister et al., 2001 (locked 2026-12-17 rule!)
             scene_divs.append(f'''
             <div id="{bid}" class="scene" style="background:linear-gradient(180deg,#0E1118,#0A0C10);">
-              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-bottom:96px;">
+              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
                 <div id="m4-sheet" style="width:1260px;background:#FFFFFF;border-radius:16px;padding:56px 76px;box-shadow:0 44px 110px rgba(0,0,0,0.75);border-top:10px solid #1C3258;color:#111827;opacity:0;">
                   <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #E5E7EB;padding-bottom:18px;margin-bottom:28px;">
                     <div style="font-family:'JetBrains Mono',monospace;font-weight:500;font-size:17px;letter-spacing:0.14em;color:#1C3258;">REVIEW OF GENERAL PSYCHOLOGY</div>
@@ -1048,13 +1045,13 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": max(t0 + 3.0, pl["t_hl4"]), "file": "focus_tick.wav", "gain": 0.12})
 
         elif kind == "m5_alarm":
+            hide_caps.append((t0, t1))
             t_slack = max(t0 + 1.2, min(t1 - 2.0, pl["t_slack"]))
             t_spot = max(t_slack + 0.8, min(t1 - 0.8, pl["t_spot"]))
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:76px;left:0;right:0;text-align:center;font-family:Montserrat,sans-serif;font-weight:900;font-size:58px;color:#F4F4F2;">SAME <span style="color:#EF4444;">ALARM SYSTEM</span></div>
-              <div style="position:absolute;left:180px;right:180px;top:210px;display:flex;gap:36px;">
+              <div style="position:absolute;left:180px;right:180px;top:220px;display:flex;gap:36px;">
                 <div id="m5-c1" style="flex:1;padding:34px 38px;border-radius:22px;background:rgba(34,197,94,0.08);border:1px solid rgba(34,197,94,0.35);opacity:0;">
                   <div style="font-family:'JetBrains Mono',monospace;font-size:17px;color:#4ADE80;letter-spacing:0.14em;">MISSED BERRY PATCH</div>
                   <div style="font-family:Inter,sans-serif;font-weight:700;font-size:36px;color:#F4F4F2;margin-top:12px;">Miss a snack.<br/><span style="color:#94A3B8;font-size:26px;">Try again tomorrow.</span></div>
@@ -1088,24 +1085,24 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t_spot, "file": "hit.wav", "gain": 0.14})
 
         elif kind == "m6_career":
+            hide_caps.append((t0, t1))
             items = [
                 ("m6-k1", "MEETINGS", "Raise your hand", "Staying quiet feels safer", pl["t_quiet"]),
                 ("m6-k2", "DRAFTS", "Send work on time", "Delayed two extra days", pl["t_delay"]),
                 ("m6-k3", "CAREER", "Apply for bigger role", "1 rejection > 10 wins", pl["t_avoid"]),
             ]
             cards_html = "".join(
-                f'<div id="{cid}" style="flex:1;padding:40px 36px;border-radius:24px;background:#181A21;border:2px solid rgba(56,189,248,0.35);transition:none;opacity:0;">'
+                f'<div id="{cid}" style="flex:1;padding:44px 38px;border-radius:24px;background:#181A21;border:2px solid rgba(56,189,248,0.35);transition:none;opacity:0;">'
                 f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:16px;letter-spacing:0.16em;color:#38BDF8;">{tag}</div>'
-                f'<div style="font-family:Montserrat,sans-serif;font-weight:900;font-size:36px;color:#F4F4F2;margin-top:16px;line-height:1.15;">{lbl}</div>'
-                f'<div id="{cid}-sub" style="margin-top:26px;padding:12px 16px;border-radius:12px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);font-family:Inter,sans-serif;font-weight:600;font-size:21px;color:#FCA5A5;opacity:0;">{sub}</div>'
+                f'<div style="font-family:Montserrat,sans-serif;font-weight:900;font-size:40px;color:#F4F4F2;margin-top:18px;line-height:1.15;">{lbl}</div>'
+                f'<div id="{cid}-sub" style="margin-top:28px;padding:14px 18px;border-radius:12px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);font-family:Inter,sans-serif;font-weight:600;font-size:22px;color:#FCA5A5;opacity:0;">{sub}</div>'
                 f'</div>'
                 for cid, tag, lbl, sub, _ in items
             )
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:92px;left:0;right:0;text-align:center;font-family:Montserrat,sans-serif;font-weight:900;font-size:60px;color:#F4F4F2;">PLAYING TO <span style="color:#EF4444;">AVOID</span> BAD NOTES</div>
-              <div style="position:absolute;left:150px;right:150px;top:290px;display:flex;gap:34px;">{cards_html}</div>
+              <div style="position:absolute;left:150px;right:150px;top:50%;transform:translateY(-50%);display:flex;gap:34px;">{cards_html}</div>
             </div>''')
             for idx_k, (cid, _, _, _, tk) in enumerate(items):
                 t_hit = max(t0 + 0.4 + idx_k * 0.6, min(t1 - 0.6, tk))
@@ -1115,13 +1112,13 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
                 sfx_cues.append({"t": t_hit, "file": "dial_tick.wav", "gain": 0.15})
 
         elif kind == "m7_split":
+            hide_caps.append((t0, t1))
             t_p = max(t0 + 1.0, min(t1 - 2.0, pl["t_paper"]))
             t_f = max(t_p + 0.8, min(t1 - 0.8, pl["t_facts"]))
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:52px;left:50%;transform:translateX(-50%);font-family:'JetBrains Mono',monospace;font-size:19px;letter-spacing:0.18em;color:#38BDF8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.40);padding:9px 26px;border-radius:999px;">FIX 01 · SEPARATE COMMENT FROM STORY</div>
-              <div id="m7-sheet" style="position:absolute;left:180px;right:180px;top:138px;height:620px;background:#FAFAF7;border-radius:20px;box-shadow:0 36px 90px rgba(0,0,0,0.65);display:flex;overflow:hidden;color:#0F172A;opacity:0;">
+              <div id="m7-sheet" style="position:absolute;left:180px;right:180px;top:50%;transform:translateY(-50%);height:660px;background:#FAFAF7;border-radius:20px;box-shadow:0 36px 90px rgba(0,0,0,0.65);display:flex;overflow:hidden;color:#0F172A;opacity:0;">
                 <div style="flex:1;padding:46px 52px;border-right:3px solid #1E293B;">
                   <div style="font-family:'JetBrains Mono',monospace;font-size:17px;letter-spacing:0.14em;color:#0284C7;">EXACT WORDS SENT</div>
                   <div style="margin-top:26px;padding:24px 28px;border-radius:14px;background:#E0F2FE;font-family:Inter,sans-serif;font-weight:700;font-size:32px;color:#0F172A;line-height:1.3;">“Can we rethink slide four?”</div>
@@ -1152,14 +1149,14 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t_f, "file": "chime_soft.wav", "gain": 0.18})
 
         elif kind == "m8_timer":
+            hide_caps.append((t0, t1))
             t_tm = max(t0 + 1.0, min(t1 - 2.0, pl["t_timer"]))
             t_pk = max(t_tm + 0.8, min(t1 - 0.8, pl["t_park"]))
             circ = 2 * math.pi * 150
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:52px;left:50%;transform:translateX(-50%);font-family:'JetBrains Mono',monospace;font-size:19px;letter-spacing:0.18em;color:#38BDF8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.40);padding:9px 26px;border-radius:999px;">FIX 02 · THE TEN-MINUTE RULE</div>
-              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:88px;padding-bottom:60px;">
+              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:88px;">
                 <div style="position:relative;width:360px;height:360px;">
                   <svg width="360" height="360" viewBox="0 0 360 360" style="transform:rotate(-90deg);">
                     <circle cx="180" cy="180" r="150" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="18"/>
@@ -1188,14 +1185,14 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t_pk, "file": "pop.wav", "gain": 0.20})
 
         elif kind == "m9_chat":
+            hide_caps.append((t0, t1))
             t_ask = max(t0 + 1.0, min(t1 - 2.2, pl["t_ask"]))
             t_ans = max(t_ask + 1.0, min(t1 - 1.0, pl["t_ans"]))
             t_tr = max(t_ans + 0.5, min(t1 - 0.5, pl["t_trade"]))
             scene_divs.append(f'''
             <div id="{bid}" class="scene mg-dark">
               <div class="mg-grid"></div>
-              <div style="position:absolute;top:52px;left:50%;transform:translateX(-50%);font-family:'JetBrains Mono',monospace;font-size:19px;letter-spacing:0.18em;color:#38BDF8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.40);padding:9px 26px;border-radius:999px;">FIX 03 · ASK ONE PLAIN QUESTION</div>
-              <div style="position:absolute;left:310px;right:310px;top:150px;background:#161922;border:1px solid rgba(255,255,255,0.10);border-radius:26px;padding:44px 52px;box-shadow:0 36px 90px rgba(0,0,0,0.60);display:flex;flex-direction:column;gap:24px;">
+              <div style="position:absolute;left:300px;right:300px;top:50%;transform:translateY(-50%);background:#161922;border:1px solid rgba(255,255,255,0.10);border-radius:26px;padding:48px 56px;box-shadow:0 36px 90px rgba(0,0,0,0.60);display:flex;flex-direction:column;gap:26px;">
                 <div id="m9-c1" style="align-self:flex-start;max-width:680px;padding:22px 28px;border-radius:20px 20px 20px 6px;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);opacity:0;">
                   <div style="font-family:'JetBrains Mono',monospace;font-size:14px;color:#FCA5A5;margin-bottom:6px;">VAGUE COMMENT</div>
                   <div style="font-family:Inter,sans-serif;font-weight:700;font-size:28px;color:#F4F4F2;">“Not quite working. Feels off.”</div>
@@ -1221,6 +1218,7 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             sfx_cues.append({"t": t_ans, "file": "chime_soft.wav", "gain": 0.18})
 
         elif kind == "m10_recap":
+            hide_caps.append((t0, t1))
             rows = [
                 ("m10-1", "01", "Put the exact words on paper", t0 + 0.15),
                 ("m10-2", "02", "Give it ten minutes, park for tomorrow", max(t0 + 1.0, pl["t_s2"])),
