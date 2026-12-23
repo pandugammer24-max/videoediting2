@@ -335,9 +335,9 @@ def build_real_yt_channel_page(prefix: str, subs_now: int = LIVE_SUBS, highlight
     next_banner = ""
     if highlight_next:
         next_banner = """
-        <div style="position:absolute;right:126px;top:248px;display:flex;align-items:center;gap:14px;padding:12px 20px;border-radius:12px;background:#F8FAFC;border:1px solid #CBD5E1;">
-          <div style="width:8px;height:8px;border-radius:999px;background:#DC2626;"></div>
-          <div style="font-family:Inter,sans-serif;font-weight:600;font-size:15px;color:#0F0F0F;">Next video: <span style="color:#0284C7;">Why You Say Yes When You Mean No</span></div>
+        <div style="position:absolute;right:126px;top:276px;display:flex;align-items:center;gap:12px;padding:10px 18px;border-radius:10px;background:#F8FAFC;border:1px solid #CBD5E1;max-width:520px;">
+          <div style="width:8px;height:8px;border-radius:999px;background:#DC2626;flex-shrink:0;"></div>
+          <div style="font-family:Inter,sans-serif;font-weight:600;font-size:15px;color:#0F0F0F;white-space:nowrap;">Next: <span style="color:#0284C7;">Why You Say Yes When You Mean No</span></div>
         </div>"""
 
     return f"""
@@ -659,37 +659,46 @@ def build_project(manifest: dict, words: list[dict], voice_dur: float) -> tuple[
             t_tue = max(t0 + 2.8, min(t1 - 2.0, pl["t_tue"]))
             t_van = max(t_tue + 0.8, min(t1 - 0.8, pl["t_van"]))
             good_msgs = [
-                ("Sarah M. · Client", "Thanks — really appreciate how fast this was."),
-                ("Alex · Manager", "Deck looks clean. Ready for Friday."),
-                ("Sam · Team", "Nice job on the vendor sheet."),
-                ("Maya · Design", "Love the new layout."),
-                ("Chris · Ops", "Everything ran smoothly today."),
-                ("Jordan · Client", "Clear summary, thank you."),
-                ("Priya · Finance", "Numbers checked out perfectly."),
-                ("Omar · Lead", "Great catch on that slide."),
-                ("Elena · HR", "Strong feedback from the call."),
+                ("SM", "#0284C7", "Sarah M.", "Client", "Thanks — really appreciate how fast this was."),
+                ("AM", "#0F766E", "Alex", "Manager", "Deck looks clean. Ready for Friday."),
+                ("SL", "#4338CA", "Sam", "Team", "Nice job on the vendor sheet."),
+                ("MK", "#B45309", "Maya", "Design", "Love the new layout."),
+                ("CD", "#15803D", "Chris", "Ops", "Everything ran smoothly today."),
+                ("JR", "#0369A1", "Jordan", "Client", "Clear summary, thank you."),
+                ("PP", "#6D28D9", "Priya", "Finance", "Numbers checked out perfectly."),
+                ("OH", "#334155", "Omar", "Lead", "Great catch on that slide."),
+                ("ER", "#047857", "Elena", "HR", "Strong feedback from the call."),
             ]
             rows = "".join(
-                f'<div id="m1-r-{k}" style="display:flex;align-items:center;justify-content:space-between;padding:15px 28px;border-bottom:1px solid #26272E;opacity:0;">'
-                f'<div style="display:flex;align-items:center;gap:18px;">'
-                f'<span style="width:8px;height:8px;border-radius:999px;background:#A3A3A3;"></span>'
-                f'<span style="font-family:Inter,sans-serif;font-weight:600;font-size:21px;color:#F3F1EA;">{esc(snd)}</span>'
-                f'<span style="font-family:Inter,sans-serif;font-weight:400;font-size:20px;color:#8E929B;">{esc(txt)}</span></div>'
-                f'<span style="font-family:Inter,sans-serif;font-size:15px;color:#71717A;">✓</span></div>'
-                for k, (snd, txt) in enumerate(good_msgs)
+                f'<div id="m1-r-{k}" style="display:flex;align-items:center;justify-content:space-between;padding:14px 28px;border-bottom:1px solid #E5E2D9;background:#FFFFFF;opacity:0;">'
+                f'<div style="display:flex;align-items:center;gap:18px;min-width:0;">'
+                f'<div style="width:40px;height:40px;border-radius:999px;background:{col};color:#FFFFFF;font-family:Inter,sans-serif;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">{ini}</div>'
+                f'<div style="display:flex;align-items:baseline;gap:12px;white-space:nowrap;overflow:hidden;">'
+                f'<span style="font-family:Inter,sans-serif;font-weight:700;font-size:21px;color:#111827;">{esc(snd)}</span>'
+                f'<span style="font-family:Inter,sans-serif;font-weight:500;font-size:15px;color:#6B7280;">{esc(role)}</span>'
+                f'<span style="font-family:Inter,sans-serif;font-weight:400;font-size:21px;color:#374151;">{esc(txt)}</span></div></div>'
+                f'<div style="width:26px;height:26px;border-radius:999px;background:#DCFCE7;color:#15803D;font-family:Inter,sans-serif;font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">✓</div></div>'
+                for k, (ini, col, snd, role, txt) in enumerate(good_msgs)
             )
             scene_divs.append(f'''
-            <div id="{bid}" class="scene matte-dark">
-              <div id="m1-list" style="position:absolute;left:240px;right:240px;top:50%;transform:translateY(-50%);background:#141519;border-top:1px solid #26272E;border-radius:10px;overflow:hidden;">{rows}</div>
-              <div id="m1-bad" style="position:absolute;left:260px;right:260px;top:50%;transform:translateY(-50%);background:#F6F3EB;color:#111216;border-left:8px solid #DC2626;padding:54px 62px;box-shadow:0 36px 90px rgba(0,0,0,0.68);opacity:0;">
+            <div id="{bid}" class="scene">
+              <img src="assets/img/s_01.jpg" style="position:absolute;inset:0;width:1920px;height:1080px;object-fit:cover;filter:brightness(0.32) blur(4px);transform:scale(1.05);" />
+              <div id="m1-list" style="position:absolute;left:300px;right:300px;top:50%;transform:translateY(-50%);background:#F6F3EB;border-radius:16px;overflow:hidden;box-shadow:0 44px 110px rgba(0,0,0,0.72), 0 0 0 1px rgba(0,0,0,0.08);">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 28px;background:#F3F0E8;border-bottom:1px solid #DFDAD0;">
+                  <div style="font-family:Inter,sans-serif;font-weight:700;font-size:18px;color:#111827;">Messages · This week</div>
+                  <div style="font-family:Inter,sans-serif;font-weight:600;font-size:14px;color:#15803D;">9 positive notes</div>
+                </div>
+                {rows}
+              </div>
+              <div id="m1-bad" style="position:absolute;left:260px;right:260px;top:50%;transform:translateY(-50%);background:#F6F3EB;color:#111216;border-left:8px solid #DC2626;padding:54px 62px;box-shadow:0 42px 110px rgba(0,0,0,0.82);opacity:0;">
                 <div style="font-family:Inter,sans-serif;font-weight:600;font-size:18px;letter-spacing:0.06em;color:#6B7280;margin-bottom:18px;">Tuesday, 4:15 PM</div>
                 <div style="font-family:'Playfair Display',serif;font-weight:700;font-size:56px;color:#111216;line-height:1.18;">“Not quite working.<br/>Can we rethink this?”</div>
               </div>
             </div>''')
             for k in range(len(good_msgs)):
-                tl.append(f'tl.fromTo("#m1-r-{k}",{{opacity:0,y:8}},{{opacity:1,y:0,duration:0.24,immediateRender:false}},{0.18 + k * 0.24:.3f});')
-            tl.append(f'tl.to("#m1-list",{{opacity:0.08,duration:0.45}},{t_tue:.3f});')
-            tl.append(f'tl.fromTo("#m1-bad",{{y:28,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out",immediateRender:false}},{t_tue+0.06:.3f});')
+                tl.append(f'tl.fromTo("#m1-r-{k}",{{opacity:0,y:10}},{{opacity:1,y:0,duration:0.24,ease:"power2.out",immediateRender:false}},{0.16 + k * 0.24:.3f});')
+            tl.append(f'tl.to("#m1-list",{{opacity:0.14,scale:0.97,duration:0.45}},{t_tue:.3f});')
+            tl.append(f'tl.fromTo("#m1-bad",{{y:30,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out",immediateRender:false}},{t_tue+0.06:.3f});')
             tl.append(f'tl.to("#m1-list",{{opacity:0,duration:0.35}},{t_van:.3f});')
             sfx_cues.append({"t": t_tue + 0.04, "file": "ping.wav", "gain": 0.16})
 

@@ -1,9 +1,9 @@
-name: Cloud Step 2 v4 - Render Approved Human Editor Final
+name: Cloud Step 2 v4b - Render Approved Final
 
 on:
   push:
     tags:
-      - "approve-bc4-*"
+      - "approve-bc4b-*"
 
 permissions:
   contents: write
@@ -30,12 +30,12 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, urllib.request
           repo, tok = os.environ["REPO"], os.environ["GH_TOKEN"]
-          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts?name=bundle-bc4&per_page=10", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
+          req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts?name=bundle-bc4b&per_page=10", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
           arts = [a for a in json.loads(urllib.request.urlopen(req).read().decode("utf-8")).get("artifacts", []) if not a.get("expired")]
           if not arts:
-              raise SystemExit("No bundle-bc4 artifact found!")
+              raise SystemExit("No bundle-bc4b artifact found!")
           run_id = str(sorted(arts, key=lambda a: a["created_at"], reverse=True)[0]["workflow_run"]["id"])
-          subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", "bundle-bc4", "-D", "/tmp/meta_dl"], check=True)
+          subprocess.run(["gh", "run", "download", run_id, "-R", repo, "-n", "bundle-bc4b", "-D", "/tmp/meta_dl"], check=True)
           m = json.load(open("/tmp/meta_dl/meta.json", encoding="utf-8"))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"parts_json={json.dumps([p['index'] for p in m['parts']])}\n")
@@ -66,7 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
-        run: gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4" -D work
+        run: gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4b" -D work
       - run: |
           read -r START END <<< "$(python3 -c "import json; p=[x for x in json.load(open('work/meta.json'))['parts'] if x['index']==${{ matrix.part }}][0]; print(p['start'], p['end'])")"
           mkdir -p parts_out
@@ -75,7 +75,7 @@ jobs:
           rm -f "parts_out/raw_${{ matrix.part }}.mp4"
       - uses: actions/upload-artifact@v4
         with:
-          name: part-bc4-${{ github.run_number }}-${{ matrix.part }}
+          name: part-bc4b-${{ github.run_number }}-${{ matrix.part }}
           path: parts_out/part_${{ matrix.part }}.mp4
           retention-days: 1
 
@@ -101,10 +101,10 @@ jobs:
           RUN_ID: ${{ needs.meta.outputs.step1_run_id }}
         run: |
           mkdir -p work parts_in
-          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4" -D work
+          gh run download "$RUN_ID" -R "$REPO" -n "bundle-bc4b" -D work
       - uses: actions/download-artifact@v4
         with:
-          pattern: part-bc4-${{ github.run_number }}-*
+          pattern: part-bc4b-${{ github.run_number }}-*
           path: parts_in
           merge-multiple: true
       - run: |
@@ -132,9 +132,8 @@ jobs:
           TITLE: ${{ needs.meta.outputs.title }}
           DUR: ${{ needs.meta.outputs.duration_sec }}
           WC: ${{ needs.meta.outputs.words }}
-          PARTS_N: ${{ needs.meta.outputs.parts_count }}
         run: |
-          TAG="cloud-${SLUG}-v4-${RUN_NO}"
+          TAG="cloud-${SLUG}-v4-final-${RUN_NO}"
           BASE="https://github.com/${REPO}/releases/download/${TAG}"
           WATCH=$(TAG="$TAG" BASE="$BASE" REPO="$REPO" MP4="$MP4_NAME" TITLE="$TITLE" python3 - <<'PY'
           import os, urllib.parse
@@ -143,5 +142,5 @@ jobs:
           PY
           )
           CHECK=$(cat /tmp/final_check.txt)
-          printf "## %s (v4 — Human Editor)\n\n- **Channel:** Dr tahira Rubab (\`@Psychology-dr-tahira\` · 33 → 34 subs live)\n- **Duration:** %ss · **Voice:** \`am_michael\` (-14 LUFS) · **Music:** *Blue Paint* (-31 dB under speech)\n- **▶ Watch Online:** [Open Watch Player](%s)\n- **Direct MP4:** [%s](%s/%s)\n\n![Thumbnail](%s/thumbnail.png)\n\n![Preview Grid](%s/preview_grid.jpg)\n\n### Audio Check\n\`\`\`\n%s\n\`\`\`\n" "$TITLE" "$DUR" "$WATCH" "$MP4_NAME" "$BASE" "$MP4_NAME" "$BASE" "$BASE" "$CHECK" > /tmp/notes.md
+          printf "## %s (v4 FINAL — Human Editor)\n\n- **Channel:** Dr tahira Rubab (\`@Psychology-dr-tahira\` · 33 → 34 subs live)\n- **Duration:** %ss · **Voice:** \`am_michael\` (-14 LUFS) · **Music:** *Blue Paint* (-31 dB under speech)\n- **▶ Watch Online:** [Open Watch Player](%s)\n- **Direct MP4:** [%s](%s/%s)\n\n![Thumbnail](%s/thumbnail.png)\n\n![Preview Grid](%s/preview_grid.jpg)\n\n### Audio Check\n\`\`\`\n%s\n\`\`\`\n" "$TITLE" "$DUR" "$WATCH" "$MP4_NAME" "$BASE" "$MP4_NAME" "$BASE" "$BASE" "$CHECK" > /tmp/notes.md
           gh release create "$TAG" "work/renders/${MP4_NAME}" "work/renders/thumbnail.png" "work/renders/preview_grid.jpg" "work/script.txt" "work/shorts.md" "work/YOUTUBE_UPLOAD.txt" --title "v4 FINAL: ${TITLE} (#${RUN_NO})" --notes-file /tmp/notes.md
