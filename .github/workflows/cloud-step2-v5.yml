@@ -18,27 +18,21 @@ jobs:
       mp4_name: ${{ steps.meta.outputs.mp4_name }}
       title: ${{ steps.meta.outputs.title }}
       duration_sec: ${{ steps.meta.outputs.duration_sec }}
-      step1_run_id: ${{ steps.find_run.outputs.run_id }}
+      step1_run_id: ${{ steps.meta.outputs.run_id }}
     steps:
       - uses: actions/checkout@v4
-      - name: Find latest successful Step 1 run for bundle-bc5
-        id: find_run
+      - name: Find latest successful Step 1 run & download bundle-bc5
+        id: meta
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
-          RID=$(gh run list -R "${{ github.repository }}" --workflow "cloud-step1-v5.yml" --status completed --limit 10 --json databaseId,conclusion --jq '[.[] | select(.conclusion=="success")][0].databaseId')
+          RID=$(gh run list -R "$REPO" --workflow "cloud-step1-v5.yml" --status completed --limit 10 --json databaseId,conclusion --jq '[.[] | select(.conclusion=="success")][0].databaseId')
           if [ -z "$RID" ] || [ "$RID" = "null" ]; then
             echo "::error::No completed bundle-bc5 Step 1 run found."
             exit 1
           fi
-          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-bc5
-          run-id: ${{ steps.find_run.outputs.run_id }}
-          path: /tmp/bundle
-      - id: meta
-        run: |
+          gh run download "$RID" -R "$REPO" -n "bundle-bc5" -D /tmp/bundle
           python3 - <<'PY'
           import json, os, pathlib
           m = json.loads(pathlib.Path("/tmp/bundle/meta.json").read_text())
@@ -49,6 +43,7 @@ jobs:
               fh.write(f"title={m['title']}\n")
               fh.write(f"duration_sec={m['duration_sec']}\n")
           PY
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
 
   render-part:
     needs: plan
@@ -72,11 +67,10 @@ jobs:
             CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
           fi
           echo "HYPERFRAMES_BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-bc5
-          run-id: ${{ needs.plan.outputs.step1_run_id }}
-          path: /tmp/bundle
+      - name: Download bundle-bc5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.step1_run_id }}" -R "${{ github.repository }}" -n "bundle-bc5" -D /tmp/bundle
       - name: Render silent segment ${{ matrix.part.index }}
         run: |
           mkdir -p /tmp/segs
@@ -110,11 +104,10 @@ jobs:
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libsndfile1
           pip install -q faster-whisper soundfile numpy Pillow
-      - uses: actions/download-artifact@v4
-        with:
-          name: bundle-bc5
-          run-id: ${{ needs.plan.outputs.step1_run_id }}
-          path: /tmp/bundle
+      - name: Download bundle-bc5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.step1_run_id }}" -R "${{ github.repository }}" -n "bundle-bc5" -D /tmp/bundle
       - uses: actions/download-artifact@v4
         with:
           pattern: v5-seg-*
