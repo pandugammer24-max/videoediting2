@@ -74,6 +74,7 @@ jobs:
       - name: Render silent segment ${{ matrix.part.index }}
         run: |
           mkdir -p /tmp/segs
+          python3 -c "import pathlib; p=pathlib.Path('/tmp/bundle/project/compositions/scenes.html'); p.write_text(p.read_text().replace('radial-gradient(ellipse at center, rgba(17,18,22,0) 46%, rgba(17,18,22,0.58) 100%)', 'linear-gradient(180deg, rgba(17,18,22,0.14) 0%, rgba(17,18,22,0.02) 50%, rgba(17,18,22,0.68) 100%)'))"
           cd /tmp/bundle/project
           npx hyperframes check
           hyperframes render . -o "/tmp/segs/part_${{ matrix.part.index }}.mp4" --start "${{ matrix.part.start }}" --end "${{ matrix.part.end }}" --fps 30 --quality high --workers 2 --quiet
