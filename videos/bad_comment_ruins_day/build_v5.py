@@ -34,7 +34,7 @@ import urllib.request
 import edge_tts
 import numpy as np
 import soundfile as sf
-from PIL import Image, ImageFont
+from PIL import Image, ImageFont, ImageOps
 
 V = pathlib.Path(__file__).resolve().parent
 ASSETS = V / "assets"
@@ -198,12 +198,12 @@ async def synth_all_sentences(items: list[tuple[int, int, str, int]], cdir: path
 FALLBACK_MAP = {
     1: "s_01", 2: "i_05", 3: "i_02", 4: "s_03", 5: "i_24",
     6: "i_37", 7: "i_43", 8: "i_03", 9: "i_26", 10: "i_22",
-    11: "i_47", 12: "s_02", 13: "o_14", 14: "f_24", 15: "s_06",
+    11: "i_47", 12: "s_02", 13: "s_04", 14: "f_24", 15: "s_06",
     16: "s_04", 17: "i_21", 18: "s_19", 19: "i_04", 20: "i_23",
     21: "i_20", 22: "i_07", 23: "i_33", 24: "s_20", 25: "i_49",
-    26: "i_41", 27: "i_40", 28: "o_17", 29: "o_18", 30: "i_48",
-    31: "s_15", 32: "o_24", 33: "o_25", 34: "i_39", 35: "f_33",
-    36: "o_26", 37: "s_17", 38: "o_28", 39: "s_05", 40: "i_50",
+    26: "i_41", 27: "i_40", 28: "s_11", 29: "s_12", 30: "i_48",
+    31: "s_15", 32: "s_16", 33: "s_14", 34: "i_39", 35: "f_33",
+    36: "s_06", 37: "s_17", 38: "s_18", 39: "s_05", 40: "i_50",
 }
 
 
@@ -234,7 +234,7 @@ def generate_flux_images() -> None:
             return idx, "cached"
         if acc and tok:
             url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
-            payload = json.dumps({"prompt": prompt, "num_steps": 4, "width": 1344, "height": 768}).encode("utf-8")
+            payload = json.dumps({"prompt": prompt, "steps": 4}).encode("utf-8")
             for att in range(3):
                 try:
                     req = urllib.request.Request(
@@ -257,7 +257,7 @@ def generate_flux_images() -> None:
                     tmp_p = img_dir / f"_tmp_v5_{idx:02d}.bin"
                     tmp_p.write_bytes(img_bytes)
                     with Image.open(tmp_p) as im:
-                        im.convert("RGB").save(dst, "JPEG", quality=92, optimize=True)
+                        ImageOps.fit(im.convert("RGB"), (1920, 1080), method=Image.Resampling.LANCZOS).save(dst, "JPEG", quality=92, optimize=True)
                     tmp_p.unlink(missing_ok=True)
                     if dst.stat().st_size > 15000:
                         return idx, "flux"
@@ -683,7 +683,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
         ("b_gotthru",     t_got_thru + 2.2, "broll",        {"img": "i_42",  "mv": "pan_right"}),
         ("p_stillhere",   t_still_here,     "punch",        {"l1": "STILL HERE.", "l2": "STILL LEARNING."}),
         ("b_onebadno",    t_one_bad_no,     "broll",        {"img": "v5_38", "mv": "zoom_in"}),
-        ("b_peopletry",   t_people_try,     "broll",        {"img": "o_28",  "mv": "pan_left"}),
+        ("b_peopletry",   t_people_try,     "broll",        {"img": "s_18",  "mv": "pan_left"}),
         ("b_sotonight",   t_so_tonight,     "broll",        {"img": "s_14",  "mv": "zoom_out"}),
         ("b_eathot",      t_eat_hot,        "broll",        {"img": "v5_39", "mv": "pan_right"}),
         ("b_calllove",    t_call_love,      "broll",        {"img": "f_33",  "mv": "zoom_in"}),
@@ -701,7 +701,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
 
     # Automatically split long b-roll spans into crisp <=3.75s dynamic photo cuts
     expanded: list[dict] = []
-    extra_pool = ["s_11", "i_43", "o_21", "s_19", "i_41", "s_01", "i_48", "s_20", "i_03", "o_28", "f_35", "s_12", "s_18", "i_39", "o_22", "s_08"]
+    extra_pool = ["s_11", "i_43", "s_12", "s_19", "i_41", "s_01", "i_48", "s_20", "i_03", "s_18", "f_35", "s_12", "s_13", "i_39", "s_05", "s_08"]
     ex_i = 0
     for i, b in enumerate(beats):
         end = beats[i + 1]["s"] if i + 1 < len(beats) else total_dur
