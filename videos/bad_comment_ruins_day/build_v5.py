@@ -140,14 +140,14 @@ def trim_clip(wav_path: pathlib.Path) -> np.ndarray:
     if data.ndim > 1:
         data = data.mean(axis=1)
     amp = np.abs(data)
-    idx = np.where(amp > 0.004)[0]
+    idx = np.where(amp > 0.0012)[0]
     if len(idx) == 0:
         return data
-    pad = int(0.018 * sr)
+    pad = int(0.060 * sr)
     s0 = max(0, int(idx[0]) - pad)
     s1 = min(len(data), int(idx[-1]) + pad)
     clip = data[s0:s1].copy()
-    fade = min(int(0.008 * sr), len(clip) // 4)
+    fade = min(int(0.012 * sr), len(clip) // 4)
     if fade > 1:
         ramp = np.linspace(0.0, 1.0, fade, dtype="float32")
         clip[:fade] *= ramp
@@ -201,7 +201,7 @@ async def synth_chunks(chunks: list[tuple[str, int]], cdir: pathlib.Path) -> lis
         )
         out_wavs.append(eq_p)
         print(f"  [TTS {gi+1:02d}/{len(chunks):02d}] {probe_dur(eq_p):.2f}s", flush=True)
-        await asyncio.sleep(1.2)
+        await asyncio.sleep(0.6)
     return out_wavs
 
 
@@ -342,10 +342,15 @@ def build_voice(script_text: str) -> float:
 
     tts_inputs: list[tuple[str, int]] = []
     grp_meta: list[tuple[str, list]] = []
-    for grp in para_groups:
+    for gi_idx, grp in enumerate(para_groups):
         grp_txt = " ".join(grp)
         low = grp_txt.lower()
-        rate = -1 if any(k in low for k in ("please don't", "doing great", "stay with me", "not going to tell you")) else +2
+        if gi_idx == 0:
+            rate = -3
+        elif any(k in low for k in ("please don't", "doing great", "stay with me", "not going to tell you")):
+            rate = -2
+        else:
+            rate = 0
         tts_inputs.append(("\n\n".join(grp), rate))
         grp_meta.append((grp_txt, []))
 
@@ -402,8 +407,9 @@ def build_voice(script_text: str) -> float:
         ]
 
     tight_segs: list[dict] = []
-    join_arrays: list[np.ndarray] = [np.zeros(int(0.18 * SR), dtype="float32")]
-    cursor = 0.18
+    # Clean 0.55s breath lead-in so opening words ("Hey, how was your week?") are never clipped or rushed
+    join_arrays: list[np.ndarray] = [np.zeros(int(0.55 * SR), dtype="float32")]
+    cursor = 0.55
 
     for gi, ((grp_txt, _), cw_p) in enumerate(zip(grp_meta, chunk_wavs)):
         cdur = probe_dur(cw_p)
@@ -720,7 +726,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
 
     scene_divs: list[str] = []
     tl: list[str] = []
-    sfx_cues: list[dict] = [{"t": 0.05, "file": "whoosh.wav", "gain": 0.12}]
+    sfx_cues: list[dict] = []
     hide_caps: list[tuple[float, float]] = []
 
     for b in expanded:
@@ -885,7 +891,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
                   <div style="font-family:Inter,sans-serif;font-weight:700;font-size:17px;letter-spacing:0.12em;color:#DC2626;margin-bottom:24px;">VOICE IN YOUR HEAD</div>
                   <div style="position:relative;font-family:'Playfair Display',serif;font-style:italic;font-size:42px;color:#7F1D1D;line-height:1.25;">
                     “Everyone thinks I'm bad at my job.”
-                    <div id="m5-x" style="position:absolute;left:-6px;right:-6px;top:52%;height:6px;background:#DC2626;transform:scaleX(0);transform-origin:left center;"></div>
+                    <div id="m5-x" style="position:absolute;left:-6px;right:-6px;top:52%;height:6px;background:#DC2626;transform-origin:left center;"></div>
                   </div>
                   <div style="font-family:Inter,sans-serif;font-weight:500;font-size:22px;color:#991B1B;margin-top:26px;">Not written anywhere.</div>
                 </div>
@@ -893,7 +899,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
             </div>''')
             tl.append(f'tl.fromTo("#m5-real",{{y:24,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out",immediateRender:false}},{t0+0.12:.3f});')
             tl.append(f'tl.fromTo("#m5-head",{{y:24,opacity:0}},{{y:0,opacity:1,duration:0.42,ease:"expo.out",immediateRender:false}},{t_ang:.3f});')
-            tl.append(f'tl.to("#m5-x",{{scaleX:1,duration:0.40,ease:"power3.out"}},{min(t1-0.6, t_ang+1.2):.3f});')
+            tl.append(f'tl.fromTo("#m5-x",{{scaleX:0}},{{scaleX:1,duration:0.40,ease:"power3.out",immediateRender:false}},{min(t1-0.6, t_ang+1.2):.3f});')
             sfx_cues.append({"t": min(t1 - 0.6, t_ang + 1.2), "file": "slash.wav", "gain": 0.13})
 
         elif kind == "chat_ask":
@@ -982,7 +988,7 @@ def build_project(words: list[dict], voice_dur: float) -> tuple[float, list[dict
   .matte-dark {{ background: #111216; }}
   .broll-frame {{ position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #111216; }}
   .broll-img {{ position: absolute; inset: 0; width: 1920px; height: 1080px; object-fit: cover; transform-origin: center center; }}
-  .broll-vig {{ position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(17,18,22,0) 46%, rgba(17,18,22,0.58) 100%); }}
+  .broll-vig {{ position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, rgba(17,18,22,0.14) 0%, rgba(17,18,22,0.02) 50%, rgba(17,18,22,0.68) 100%); }}
 </style>
 </head>
 <body>
@@ -1265,6 +1271,7 @@ def mix_audio(total_dur: float, sfx_cues: list[dict]) -> None:
     final_wav = AB / "final_master.wav"
     run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(pre), "-af", "alimiter=limit=-1.5dB:attack=5:release=50", "-ar", str(SR), "-ac", "2", str(final_wav)])
     run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(final_wav), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2", str(AB / "final_master.m4a")])
+    run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(final_wav), "-t", "20", "-c:a", "libmp3lame", "-b:a", "192k", str(AB / "opening_20s.mp3")])
     pre.unlink(missing_ok=True)
     m_final_rms = float(np.sqrt(np.mean(music_bed[:n_v] ** 2)) + 1e-9)
     print(f"  Audio OK: voice_rms={20*math.log10(v_rms):.1f} dBFS | music_rms={20*math.log10(m_final_rms):.1f} dBFS | diff={20*math.log10(m_final_rms/v_rms):.1f} dB | sfx={used}", flush=True)
