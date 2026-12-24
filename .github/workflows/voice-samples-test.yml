@@ -1,0 +1,39 @@
+name: Voice Samples - 3 Natural Camera Voices
+
+on:
+  push:
+    branches:
+      - "cloud-render/voice-samples-v1"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  make-voice-samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ffmpeg & edge-tts
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libsndfile1
+          pip install -q edge-tts soundfile numpy
+      - name: Generate 3 x ~1-minute camera-talk voice samples
+        run: |
+          python -m py_compile videos/bad_comment_ruins_day/gen_voice_samples.py
+          python videos/bad_comment_ruins_day/gen_voice_samples.py
+          ls -lh videos/bad_comment_ruins_day/voice_samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-samples-3x1m
+          path: videos/bad_comment_ruins_day/voice_samples/*.mp3
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-samples-meta
+          path: videos/bad_comment_ruins_day/voice_samples/samples.json
+          retention-days: 7
