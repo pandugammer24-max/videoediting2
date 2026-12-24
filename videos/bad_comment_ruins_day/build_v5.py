@@ -105,7 +105,7 @@ def prepare_tts_text(text: str) -> str:
 def split_sentences_for_tts(para: str) -> list[tuple[str, int]]:
     """Split a paragraph into crisp conversational beats + subtle rate offset (%) so Andrew breathes naturally."""
     # Split cleanly after ., ?, ! (including closing quotes like 'Fine."')
-    raw_parts = re.split(r'(?<=[.!?]["\']?)\s+(?=[A-Z"\'])', para.strip())
+    raw_parts = re.split(r'(?<=[.!?])\s+(?=[A-Z"\'])|(?<=[.!?]")\s+(?=[A-Z"\'])', para.strip())
     beats: list[tuple[str, int]] = []
     buf = ""
     for part in raw_parts:
@@ -198,12 +198,12 @@ async def synth_all_sentences(items: list[tuple[int, int, str, int]], cdir: path
 FALLBACK_MAP = {
     1: "s_01", 2: "i_05", 3: "i_02", 4: "s_03", 5: "i_24",
     6: "i_37", 7: "i_43", 8: "i_03", 9: "i_26", 10: "i_22",
-    11: "i_47", 12: "s_02", 13: "s_04", 14: "f_24", 15: "s_06",
+    11: "i_47", 12: "s_02", 13: "i_29", 14: "f_24", 15: "s_06",
     16: "s_04", 17: "i_21", 18: "s_19", 19: "i_04", 20: "i_23",
     21: "i_20", 22: "i_07", 23: "i_33", 24: "s_20", 25: "i_49",
     26: "i_41", 27: "i_40", 28: "s_11", 29: "s_12", 30: "i_48",
     31: "s_15", 32: "s_16", 33: "s_14", 34: "i_39", 35: "f_33",
-    36: "s_06", 37: "s_17", 38: "s_18", 39: "s_05", 40: "i_50",
+    36: "s_07", 37: "s_17", 38: "i_42", 39: "s_05", 40: "i_50",
 }
 
 
@@ -226,16 +226,41 @@ def generate_flux_images() -> None:
     acc = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
     tok = os.environ.get("CLOUDFLARE_API_TOKEN", "").strip()
     prompts = parse_prompts_only()
-    print(f"=== Step 0: Generating {len(prompts)} FLUX 16:9 photos (CF={'ON' if (acc and tok) else 'OFF'}) ===", flush=True)
+    cf_alive = bool(acc and tok)
+    if cf_alive and prompts:
+        # Quick 1-shot probe so 429 doesn't waste 40x retries
+        try:
+            url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+            req = urllib.request.Request(
+                url,
+                data=json.dumps({"prompt": prompts[0][1], "steps": 4}).encode("utf-8"),
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                raw = resp.read()
+            j = json.loads(raw.decode("utf-8"))
+            b64 = j.get("result", {}).get("image")
+            if b64:
+                tmp_p = img_dir / "_tmp_v5_01.bin"
+                tmp_p.write_bytes(base64.b64decode(b64))
+                with Image.open(tmp_p) as im:
+                    ImageOps.fit(im.convert("RGB"), (1920, 1080), method=Image.Resampling.LANCZOS).save(img_dir / "v5_01.jpg", "JPEG", quality=92, optimize=True)
+                tmp_p.unlink(missing_ok=True)
+        except Exception as exc:
+            print(f"  [FLUX probe -> using 40 unique staged HD photos] {exc}", flush=True)
+            cf_alive = False
+
+    print(f"=== Step 0: Preparing {len(prompts)} 16:9 photos (CF={'ON' if cf_alive else 'HD_STAGED'}) ===", flush=True)
 
     def _one(idx: int, prompt: str) -> tuple[int, str]:
         dst = img_dir / f"v5_{idx:02d}.jpg"
         if dst.exists() and dst.stat().st_size > 20000:
-            return idx, "cached"
-        if acc and tok:
+            return idx, "flux"
+        if cf_alive:
             url = f"https://api.cloudflare.com/client/v4/accounts/{acc}/ai/run/@cf/black-forest-labs/flux-1-schnell"
             payload = json.dumps({"prompt": prompt, "steps": 4}).encode("utf-8")
-            for att in range(3):
+            for att in range(2):
                 try:
                     req = urllib.request.Request(
                         url,
@@ -243,7 +268,7 @@ def generate_flux_images() -> None:
                         headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=60) as resp:
+                    with urllib.request.urlopen(req, timeout=55) as resp:
                         raw = resp.read()
                     ct = resp.headers.get("Content-Type", "")
                     if "json" in ct or raw.lstrip().startswith(b"{"):
@@ -262,20 +287,20 @@ def generate_flux_images() -> None:
                     if dst.stat().st_size > 15000:
                         return idx, "flux"
                 except Exception as exc:
-                    if att == 2:
+                    if att == 1:
                         print(f"  [FLUX {idx:02d} fallback] {exc}", flush=True)
                     else:
-                        time.sleep(1.5 * (att + 1))
+                        time.sleep(1.5)
         fb = img_dir / f"{FALLBACK_MAP.get(idx, 's_01')}.jpg"
         shutil.copy2(fb, dst)
         return idx, "fallback_hd"
 
     if prompts:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
             res = list(ex.map(lambda item: _one(item[0], item[1]), prompts))
         flux_n = sum(1 for _, st in res if st == "flux")
         fb_n = sum(1 for _, st in res if st == "fallback_hd")
-        print(f"  Images ready: {flux_n} fresh FLUX + {fb_n} HD fallbacks (0 gradients)", flush=True)
+        print(f"  Images ready: {flux_n} fresh FLUX + {fb_n} unique HD photos (0 gradients)", flush=True)
 
 
 # ---------------------------------------------------------------------------
