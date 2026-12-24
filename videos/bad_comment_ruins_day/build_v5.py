@@ -155,41 +155,54 @@ def trim_clip(wav_path: pathlib.Path) -> np.ndarray:
     return clip
 
 
-async def synth_all_sentences(items: list[tuple[int, int, str, int]], cdir: pathlib.Path) -> dict[tuple[int, int], pathlib.Path]:
+async def synth_chunks(chunks: list[tuple[str, int]], cdir: pathlib.Path) -> list[pathlib.Path]:
+    """Synthesize ~16 natural paragraph chunks sequentially with polite spacing so Edge TTS never rate-limits."""
     try:
         avail = {v["ShortName"] for v in await edge_tts.list_voices()}
     except Exception:
         avail = set()
     voice = VOICE_ID if (not avail or VOICE_ID in avail) else VOICE_FALLBACK
-    print(f"  Using Edge Neural voice: {voice} ({len(items)} sentences)", flush=True)
+    print(f"  Using Edge Neural voice: {voice} ({len(chunks)} chunks, polite sequential)", flush=True)
 
-    sem = asyncio.Semaphore(2)
-    results: dict[tuple[int, int], pathlib.Path] = {}
-
-    async def _one(pi: int, si: int, text: str, rate_pct: int) -> None:
-        mp3_p = cdir / f"s_{pi:02d}_{si:02d}.mp3"
-        wav_p = cdir / f"s_{pi:02d}_{si:02d}.wav"
+    out_wavs: list[pathlib.Path] = []
+    for gi, (txt, rate_pct) in enumerate(chunks):
+        mp3_p = cdir / f"g_{gi:02d}.mp3"
+        wav_p = cdir / f"graw_{gi:02d}.wav"
+        eq_p = cdir / f"geq_{gi:02d}.wav"
         rate_str = f"+{rate_pct}%" if rate_pct >= 0 else f"{rate_pct}%"
-        tts_txt = prepare_tts_text(text)
-        async with sem:
-            for att in range(5):
-                try:
-                    comm = edge_tts.Communicate(text=tts_txt, voice=voice, rate=rate_str)
-                    await comm.save(str(mp3_p))
+        tts_txt = prepare_tts_text(txt)
+        for att in range(6):
+            try:
+                comm = edge_tts.Communicate(text=tts_txt, voice=voice, rate=rate_str)
+                await comm.save(str(mp3_p))
+                if mp3_p.exists() and mp3_p.stat().st_size > 2000:
                     break
-                except Exception as exc:
-                    if att == 4:
-                        raise
-                    print(f"    retry p{pi}s{si} ({att+1}): {exc}", flush=True)
-                    await asyncio.sleep(1.5 * (att + 1))
+            except Exception as exc:
+                if att == 5:
+                    raise
+                wait_s = 3.0 * (att + 1)
+                print(f"    retry chunk {gi+1:02d} ({att+1}/6) after {wait_s:.0f}s: {exc}", flush=True)
+                await asyncio.sleep(wait_s)
         subprocess.run(
             ["ffmpeg", "-y", "-v", "error", "-i", str(mp3_p), "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(wav_p)],
             check=True,
         )
-        results[(pi, si)] = wav_p
-
-    await asyncio.gather(*[_one(pi, si, txt, rt) for pi, si, txt, rt in items])
-    return results
+        arr = trim_clip(wav_p)
+        sf.write(wav_p, np.clip(arr, -0.99, 0.99), SR, subtype="PCM_16")
+        af_warm = (
+            "highpass=f=75,"
+            "equalizer=f=210:t=q:w=1.1:g=2.0,"
+            "equalizer=f=3400:t=q:w=1.3:g=1.4,"
+            "acompressor=threshold=-20dB:ratio=2.0:attack=15:release=140:makeup=1dB"
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-v", "error", "-i", str(wav_p), "-af", af_warm, "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(eq_p)],
+            check=True,
+        )
+        out_wavs.append(eq_p)
+        print(f"  [TTS {gi+1:02d}/{len(chunks):02d}] {probe_dur(eq_p):.2f}s", flush=True)
+        await asyncio.sleep(1.2)
+    return out_wavs
 
 
 # ---------------------------------------------------------------------------
@@ -327,56 +340,17 @@ def build_voice(script_text: str) -> float:
     if cur:
         para_groups.append(cur)
 
-    # Plan sentence TTS tasks per paragraph
-    jobs: list[tuple[int, int, str, int]] = []
-    grp_meta: list[tuple[str, list[tuple[int, int, str, float]]]] = []
-    p_idx = 0
+    tts_inputs: list[tuple[str, int]] = []
+    grp_meta: list[tuple[str, list]] = []
     for grp in para_groups:
-        grp_sentences: list[tuple[int, int, str, float]] = []
         grp_txt = " ".join(grp)
-        for pi_in, p in enumerate(grp):
-            sents = split_sentences_for_tts(p)
-            for si, (stxt, r_pct) in enumerate(sents):
-                jobs.append((p_idx, si, stxt, r_pct))
-                is_last_sent = (si == len(sents) - 1)
-                is_last_para = (pi_in == len(grp) - 1)
-                # Natural human pauses: shorter within paragraph, slightly wider on paragraph turn
-                if is_last_sent and is_last_para:
-                    pause_after = 0.0
-                elif is_last_sent:
-                    pause_after = 0.42
-                elif stxt.endswith("?"):
-                    pause_after = 0.28
-                else:
-                    pause_after = 0.20
-                grp_sentences.append((p_idx, si, stxt, pause_after))
-            p_idx += 1
-        grp_meta.append((grp_txt, grp_sentences))
+        low = grp_txt.lower()
+        rate = -1 if any(k in low for k in ("please don't", "doing great", "stay with me", "not going to tell you")) else +2
+        tts_inputs.append(("\n\n".join(grp), rate))
+        grp_meta.append((grp_txt, []))
 
-    print(f"=== Step 1: Edge Andrew TTS ({len(script_text.split())}w -> {len(jobs)} natural beats, {len(grp_meta)} chunks) ===", flush=True)
-    wav_map = asyncio.run(synth_all_sentences(jobs, cdir))
-
-    # Assemble each alignment chunk WAV cleanly with close-mic warm polish
-    chunk_wavs: list[pathlib.Path] = []
-    for gi, (grp_txt, s_list) in enumerate(grp_meta):
-        parts: list[np.ndarray] = []
-        for pi, si, _, pause_s in s_list:
-            parts.append(trim_clip(wav_map[(pi, si)]))
-            if pause_s > 0.0:
-                parts.append(np.zeros(int(pause_s * SR), dtype="float32"))
-        pcm_arr = np.concatenate(parts)
-        raw_p = cdir / f"graw_{gi:02d}.wav"
-        eq_p = cdir / f"geq_{gi:02d}.wav"
-        sf.write(raw_p, np.clip(pcm_arr, -0.99, 0.99), SR, subtype="PCM_16")
-        # Gentle close-mic studio warmth before forced alignment & normalization
-        af_warm = (
-            "highpass=f=75,"
-            "equalizer=f=210:t=q:w=1.1:g=2.0,"
-            "equalizer=f=3400:t=q:w=1.3:g=1.4,"
-            "acompressor=threshold=-20dB:ratio=2.0:attack=15:release=140:makeup=1dB"
-        )
-        run_cmd(["ffmpeg", "-y", "-v", "error", "-i", str(raw_p), "-af", af_warm, "-ar", str(SR), "-ac", "1", "-c:a", "pcm_s16le", str(eq_p)])
-        chunk_wavs.append(eq_p)
+    print(f"=== Step 1: Edge Andrew TTS ({len(script_text.split())}w -> {len(tts_inputs)} chunks) ===", flush=True)
+    chunk_wavs = asyncio.run(synth_chunks(tts_inputs, cdir))
 
     print("=== Step 2: Whisper forced alignment onto exact script tokens ===", flush=True)
     from faster_whisper import WhisperModel
