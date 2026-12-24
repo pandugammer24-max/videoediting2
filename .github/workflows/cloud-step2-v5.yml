@@ -1,0 +1,187 @@
+name: Cloud Step 2 v5 - Render Approved Final
+
+on:
+  push:
+    tags:
+      - "approve-bc5-*"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts_json: ${{ steps.meta.outputs.parts_json }}
+      slug: ${{ steps.meta.outputs.slug }}
+      mp4_name: ${{ steps.meta.outputs.mp4_name }}
+      title: ${{ steps.meta.outputs.title }}
+      duration_sec: ${{ steps.meta.outputs.duration_sec }}
+      step1_run_id: ${{ steps.find_run.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find latest successful Step 1 run for bundle-bc5
+        id: find_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RID=$(gh run list -R "${{ github.repository }}" --workflow "cloud-step1-v5.yml" --status completed --limit 10 --json databaseId,conclusion --jq '[.[] | select(.conclusion=="success")][0].databaseId')
+          if [ -z "$RID" ] || [ "$RID" = "null" ]; then
+            echo "::error::No completed bundle-bc5 Step 1 run found."
+            exit 1
+          fi
+          echo "run_id=$RID" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-bc5
+          run-id: ${{ steps.find_run.outputs.run_id }}
+          path: /tmp/bundle
+      - id: meta
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          m = json.loads(pathlib.Path("/tmp/bundle/meta.json").read_text())
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"parts_json={json.dumps(m['parts'], separators=(',', ':'))}\n")
+              fh.write(f"slug={m['slug']}\n")
+              fh.write(f"mp4_name={m['mp4_name']}\n")
+              fh.write(f"title={m['title']}\n")
+              fh.write(f"duration_sec={m['duration_sec']}\n")
+          PY
+
+  render-part:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: true
+      matrix:
+        part: ${{ fromJson(needs.plan.outputs.parts_json) }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install FFmpeg + HyperFrames + Browser
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          timeout 180 npm install -g hyperframes@0.8.226 --no-audit --no-fund --loglevel=error
+          CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          if [ -z "$CHROME" ]; then
+            sudo apt-get install -y -qq chromium-browser || true
+            CHROME=$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)
+          fi
+          echo "HYPERFRAMES_BROWSER_PATH=$CHROME" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-bc5
+          run-id: ${{ needs.plan.outputs.step1_run_id }}
+          path: /tmp/bundle
+      - name: Render silent segment ${{ matrix.part.index }}
+        run: |
+          mkdir -p /tmp/segs
+          cd /tmp/bundle/project
+          npx hyperframes check
+          hyperframes render . -o "/tmp/segs/part_${{ matrix.part.index }}.mp4" --start "${{ matrix.part.start }}" --end "${{ matrix.part.end }}" --fps 30 --quality high --workers 2 --quiet
+          ls -lh "/tmp/segs/part_${{ matrix.part.index }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v5-seg-${{ matrix.part.index }}
+          path: /tmp/segs/part_${{ matrix.part.index }}.mp4
+          retention-days: 3
+
+  publish:
+    needs: [plan, render-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements-ci.txt"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface/hub
+            ~/.cache/hyperframes
+          key: hf-whisper-kokoro-v1
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg libsndfile1
+          pip install -q faster-whisper soundfile numpy Pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundle-bc5
+          run-id: ${{ needs.plan.outputs.step1_run_id }}
+          path: /tmp/bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v5-seg-*
+          merge-multiple: true
+          path: /tmp/segs
+      - name: Concat + Mux + QA + Preview Grid
+        run: |
+          mkdir -p /tmp/final_out /tmp/fc/audio
+          ls -lh /tmp/segs
+          python - <<'PY'
+          import json, pathlib, subprocess
+          segs = sorted(pathlib.Path("/tmp/segs").glob("part_*.mp4"), key=lambda p: int(p.stem.split("_")[1]))
+          cfile = pathlib.Path("/tmp/segs/concat.txt")
+          cfile.write_text("\n".join(f"file '{s.resolve()}'" for s in segs) + "\n")
+          subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(cfile), "-c", "copy", "/tmp/segs/video_silent.mp4"], check=True)
+          out_mp4 = f"/tmp/final_out/{json.loads(pathlib.Path('/tmp/bundle/meta.json').read_text())['mp4_name']}"
+          subprocess.run([
+              "ffmpeg", "-y", "-v", "error",
+              "-i", "/tmp/segs/video_silent.mp4",
+              "-i", "/tmp/bundle/audio_build/final_master.m4a",
+              "-c:v", "copy", "-c:a", "copy", "-shortest", "-movflags", "+faststart", out_mp4
+          ], check=True)
+          dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out_mp4], text=True).strip())
+          print(f"Final MP4: {out_mp4} -> {dur:.2f}s ({pathlib.Path(out_mp4).stat().st_size / (1024*1024):.2f} MiB)")
+          PY
+          cp /tmp/bundle/script.txt /tmp/fc/script.txt
+          cp /tmp/bundle/audio/words_tight.json /tmp/fc/audio/words_tight.json
+          python tools/edit_kit/final_check.py /tmp/fc "/tmp/final_out/${{ needs.plan.outputs.mp4_name }}"
+          cp /tmp/bundle/renders/thumbnail.png /tmp/final_out/thumbnail.png
+          cp /tmp/bundle/YOUTUBE_UPLOAD.txt /tmp/final_out/YOUTUBE_UPLOAD.txt
+          python - <<'PY'
+          import pathlib, subprocess
+          from PIL import Image, ImageDraw, ImageFont
+          mp4 = "/tmp/final_out/${{ needs.plan.outputs.mp4_name }}"
+          dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp4], text=True).strip())
+          pathlib.Path("/tmp/pframes").mkdir(exist_ok=True)
+          fh = ImageFont.truetype("/tmp/bundle/project/assets/fonts/JetBrains_Mono_500.ttf", 22)
+          tiles = []
+          for idx in range(12):
+              t0 = round((dur * (idx + 0.5)) / 12.0, 2)
+              jp = f"/tmp/pframes/f_{idx:02d}.jpg"
+              subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(t0), "-i", mp4, "-frames:v", "1", "-q:v", "2", jp], check=True)
+              im = Image.open(jp).convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)
+              d = ImageDraw.Draw(im)
+              d.rectangle([8, 8, 125, 42], fill=(0, 0, 0))
+              d.text((16, 14), f"{int(t0//60):02d}:{int(t0%60):02d}", font=fh, fill=(56, 189, 248))
+              tiles.append(im)
+          sheet = Image.new("RGB", (640 * 4 + 30, 360 * 3 + 24), (8, 9, 12))
+          for k, im in enumerate(tiles):
+              sheet.paste(im, (6 + (k % 4) * 646, 6 + (k // 4) * 368))
+          sheet.save("/tmp/final_out/preview_grid.jpg", "JPEG", quality=92, optimize=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-video-v5
+          path: /tmp/final_out
+          retention-days: 14
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="cloud-${{ needs.plan.outputs.slug }}-v5-final-${{ github.run_number }}"
+          gh release create "$TAG" \
+            "/tmp/final_out/${{ needs.plan.outputs.mp4_name }}" \
+            "/tmp/final_out/thumbnail.png" \
+            "/tmp/final_out/YOUTUBE_UPLOAD.txt" \
+            "/tmp/final_out/preview_grid.jpg" \
+            --title "v5 FINAL: ${{ needs.plan.outputs.title }} (#${{ github.run_number }})" \
+            --notes "Friend-to-friend script, Andrew voiceover, classic cyan captions, exact channel UI." \
+            --target "${{ github.sha }}"
